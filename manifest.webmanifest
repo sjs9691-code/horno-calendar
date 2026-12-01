@@ -1,0 +1,16 @@
+{
+  "name": "오르노 마케팅 캘린더 2027",
+  "short_name": "오르노 캘린더",
+  "description": "공휴일·축제·외국인 연휴·제철 식재료를 겹친 오르노 2027 마케팅 달력",
+  "lang": "ko",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#c8321e",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

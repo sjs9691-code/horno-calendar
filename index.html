@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>오르노 마케팅 캘린더 2027</title>
+<meta name="description" content="공휴일·절기·외식 기념일·축제·외국인 연휴에 제철 식재료 56종과 오르노 메뉴 적용 아이디어를 겹친 2027년 마케팅 달력.">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#c8321e">
+<meta property="og:type" content="website">
+<meta property="og:title" content="오르노 마케팅 캘린더 2027">
+<meta property="og:description" content="공휴일·축제·외국인 연휴·제철 식재료를 한 달력에. 지점별 일정과 시즌 메뉴 출시 타이밍까지.">
+<meta property="og:image" content="https://sjs9691-code.github.io/horno-calendar/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:url" content="https://sjs9691-code.github.io/horno-calendar/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-title" content="오르노 캘린더">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<script>try{var t=JSON.parse(localStorage.getItem("horno27.v2")||"{}").theme;if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(_){}</script>
+</head>
+<body>
+<a class="skip" href="#cal">달력으로 건너뛰기</a>
+<header class="top">
+  <div class="hd">
+    <h1>오르노 외식 마케팅 캘린더 2027</h1>
+    <button class="tbtn" id="theme" type="button">화면 자동</button>
+  </div>
+  <p class="lead">공휴일·절기·외식 기념일·축제·박람회·외국인 연휴에 제철 식재료 56종과 오르노 메뉴(피자·빠에야·파스타·샐러드·음료) 적용 아이디어를 겹친 2027년 달력. ‘제철 메뉴’ 보기에서 재료별 제철·피크와 출시 타이밍을 볼 수 있어요.</p>
+  <nav class="rib" id="rib" aria-label="월 선택"></nav>
+</header>
+
+<details class="ideas" id="ideas">
+  <summary><h2 class="st">2027 오르노 아이디어 보드</h2><span class="sc">트렌드 키워드와 축제·이슈를 오르노에 붙여 본 제안 6가지. 누르면 해당 달로 이동해요.</span></summary>
+  <div class="ib" id="ib"></div>
+</details>
+
+<main class="wrap">
+  <section id="cal" aria-label="달력" tabindex="-1">
+    <div class="bar" id="bar">
+      <div class="mnav">
+        <button class="btn ic" id="prev" type="button" aria-label="이전 달">‹</button>
+        <h2 id="mt" aria-live="polite">2027년 1월</h2>
+        <button class="btn ic" id="next" type="button" aria-label="다음 달">›</button>
+      </div>
+      <button class="btn" id="today" type="button">오늘</button>
+      <div class="seg" role="group" aria-label="보기">
+        <button id="vg" type="button" aria-pressed="true">달력</button><button id="vl" type="button" aria-pressed="false">목록</button><button id="vs" type="button" aria-pressed="false">제철 메뉴</button>
+      </div>
+      <div class="srch">
+        <input id="q" type="search" placeholder="일정·재료·메모 검색" autocomplete="off" aria-label="일정 검색" aria-controls="res" enterkeyhint="search">
+        <div class="res" id="res" hidden></div>
+      </div>
+      <button class="btn pri" id="add" type="button">+ 일정</button>
+      <button class="btn ic more" id="more" type="button" popovertarget="menu" aria-label="더보기: 내보내기·인쇄·백업">⋯</button>
+    </div>
+    <div class="fbar" id="fbar">
+      <div class="flt" id="flt" role="group" aria-label="분류 필터"></div>
+      <label class="brs" id="brs">지점
+        <select id="br">
+          <option value="">전체 지점</option>
+          <option>마포본점</option><option>합정점</option><option>목동점</option><option>신용산점</option><option>서울역점</option><option>성수점</option><option>마곡점</option>
+        </select>
+      </label>
+    </div>
+    <div class="ifl" id="ifl" hidden></div>
+    <h2 class="ponly ptitle" id="ptitle"></h2>
+    <div id="body"></div>
+    <p class="note" id="bnote">점선 테두리는 2027년 일정이 아직 발표되지 않아 예년 기준으로 잡은 예상 날짜예요. ‘오르노 제안’은 캠페인 준비 시점을 잡아 둔 제안 일정이에요. 날짜 숫자를 누르면 그날 내 일정을 추가할 수 있어요. 메모·체크·내 일정은 이 기기에만 저장돼요.</p>
+  </section>
+  <aside id="side" aria-label="이달 정보"></aside>
+</main>
+<section class="printx ponly" id="printx"></section>
+
+<footer>
+  <b>기준일 2026년 12월 1일.</b> 공휴일·대체공휴일은 우주항공청 2027년 월력요항 기준이며, 제철 기간은 국내산 출하 기준의 대략적인 범위예요(산지·날씨에 따라 2~3주 차이). 임시공휴일은 반영되지 않았어요. 서울푸드 2027은 전시회 DB 기준 예정 일정이라 주최 측 발표를 확인해 주세요.
+  <ul>
+    <li><a href="https://m.korea.kr/briefing/pressReleaseView.do?newsId=156768474">우주항공청 2027년 월력요항</a></li>
+    <li><a href="https://astro.kasi.re.kr/kor/life/post/calendarData?year=2027">한국천문연구원 2027 달력자료 (음력·절기)</a></li>
+    <li><a href="https://www.mpm.go.kr/mpm/comm/newsPress/newsPressRelease/?cntId=4250&amp;mode=view">인사혁신처 노동절·제헌절 공휴일 지정</a></li>
+    <li><a href="https://www.news.cn/politics/20261105/f90cd6ad4df94ab4833b141e52ccfc13/c.html">중국 국무원 2027년 휴일 안배</a></li>
+    <li><a href="https://news.tf.co.kr/read/life/2385316.htm">2027 서울 세계청년대회 조직위 간담회 (더팩트)</a></li>
+    <li><a href="https://www.news1.kr/amp/sports/general-sport/6244979">2027 충청 하계유니버시아드 (뉴스1)</a></li>
+    <li><a href="https://www.aljazeera.com/sports/2026/10/26/saudi-arabia-confirms-january-start-for-asian-cup-2027-despite-attacks">AFC 아시안컵 2027 일정 (Al Jazeera)</a></li>
+    <li><a href="https://coffeexpo2026.ems.coex.co.kr/overview?hl=en">서울커피엑스포 2027 (코엑스)</a></li>
+    <li><a href="https://www.showsbee.com/fairs/83778-Seoul-Food-Hotel-2027.html">서울푸드 2027 예정 일정 (Showsbee)</a></li>
+    <li><a href="https://eiec.kdi.re.kr/policy/materialView.do?num=267335">교육부 2028학년도 수능 시행일</a></li>
+    <li><a href="https://v.daum.net/v/3rK0pF3GC2">2027년 최저임금 고시 (한국금융신문)</a></li>
+    <li><a href="https://ich.unesco.org/en/RL/art-of-neapolitan-pizzaiuolo-00722">UNESCO 나폴리 피자이우올로의 예술</a></li>
+    <li><a href="https://www.gamberorosso.it/notizie/perche-si-celebra-la-giornata-mondiale-della-pizza-storia-e-tradizioni-del-17-gennaio">세계 피자의 날 1/17 (Gambero Rosso)</a></li>
+    <li><a href="https://www.seoul.co.kr/news/newsView.php?id=20260930500263">트렌드 코리아 2027 10대 키워드 (서울신문)</a></li>
+    <li><a href="https://www.hankyung.com/article/202609304006g">트렌드 코리아 2027: 폼팩터 시프트·리:텐션 (한국경제)</a></li>
+    <li><a href="https://www.kita.net/board/totalTradeNews/totalTradeNewsDetail.do?no=105981&amp;siteId=1">2027 식품외식산업전망: 웰니스·가치 소비 (KITA)</a></li>
+    <li><a href="https://news.seoul.go.kr/culture/archives/534160">서울세계불꽃축제 2026 (서울시)</a></li>
+    <li><a href="https://www.seoul.go.kr/news/news_report.do?nttNo=463788">한강 드론 라이트 쇼 뚝섬 상권 매출 39% 증가 (서울시)</a></li>
+    <li><a href="https://www.heraldk.com/article/2026032415082538201">2026 석촌호수 호수벚꽃축제</a></li>
+    <li><a href="https://mediahub.seoul.go.kr/archives/2017273">2026 서울스프링페스티벌</a></li>
+    <li><a href="https://mediahub.seoul.go.kr/archives/2018879">2026 한강페스티벌 여름</a></li>
+    <li><a href="https://news.tf.co.kr/read/life/2373883.htm">2026 마포나루 새우젓축제</a></li>
+    <li><a href="https://news.seoul.go.kr/culture/?p=531388">2025 서울윈터페스타 결과 (서울시)</a></li>
+    <li><a href="https://rda.go.kr/webzine/2026/06/3_4.html">농촌진흥청 웹진: 겨울 딸기·봄 딸기 당도</a></li>
+    <li><a href="https://www.incheon.go.kr/fish/FI020401/3085587">해양수산부 이달의 수산물 2026 (인천시 수산자원연구소 게재)</a></li>
+    <li><a href="https://www.visitvalencia.com/agenda-valencia/world-paella-day">세계 빠에야의 날 9/20 (Visit València)</a></li>
+  </ul>
+</footer>
+
+<nav class="dock" aria-label="빠른 이동">
+  <button id="dprev" type="button" aria-label="이전 달">‹</button>
+  <button id="dmon" type="button" aria-label="달력 맨 위로">1월</button>
+  <button id="dnext" type="button" aria-label="다음 달">›</button>
+  <button id="dtoday" type="button">오늘</button>
+  <button id="dadd" class="pri" type="button">+ 일정</button>
+</nav>
+
+<div class="menu" id="menu" popover>
+  <button type="button" data-cmd="ics">캘린더 앱으로 내보내기 (.ics)</button>
+  <button type="button" data-cmd="print">이번 달 인쇄 (A4 가로)</button>
+  <hr>
+  <button type="button" data-cmd="backup">메모·체크·내 일정 백업</button>
+  <button type="button" data-cmd="restore">백업 불러오기</button>
+  <hr>
+  <button type="button" data-cmd="keys">단축키</button>
+  <p>.ics는 지금 켜 둔 분류·지점 기준으로 만들어요. 메모·체크·내 일정은 이 기기 브라우저에만 저장돼요.</p>
+</div>
+<input type="file" id="file" accept=".json,application/json" hidden>
+
+<dialog class="sheet" id="sheet" aria-labelledby="dlg-t" autofocus>
+  <div class="sh-top"><span class="grab" aria-hidden="true"></span><button class="x" type="button" data-close aria-label="닫기">×</button></div>
+  <div class="sh-in" id="sheetc"></div>
+</dialog>
+
+<dialog class="sheet" id="form" aria-labelledby="form-t">
+  <div class="sh-top"><span class="grab" aria-hidden="true"></span><h3 id="form-t">일정 추가</h3><button class="x" type="button" data-close aria-label="닫기">×</button></div>
+  <form class="sh-in fm" id="ff" novalidate>
+    <label>제목<input name="t" required maxlength="60" placeholder="예: 성수점 체험단 촬영" autocomplete="off" autofocus></label>
+    <div class="two">
+      <label>시작일<input type="date" name="s" min="2027-01-01" max="2027-12-31" required></label>
+      <label>종료일 <small>하루짜리면 비워 두기</small><input type="date" name="e" min="2027-01-01" max="2027-12-31"></label>
+    </div>
+    <div class="two">
+      <label>분류<select name="c" id="fc"></select></label>
+      <label>지점<select name="near"><option value="">전체·해당 없음</option><option>마포본점</option><option>합정점</option><option>목동점</option><option>신용산점</option><option>서울역점</option><option>성수점</option><option>마곡점</option></select></label>
+    </div>
+    <label>설명<textarea name="d" rows="3" maxlength="600" placeholder="담당자, 준비물, 확정 여부 등"></textarea></label>
+    <p class="ferr" id="ferr" role="alert"></p>
+    <div class="fa">
+      <button class="btn danger" id="fdel" type="button" hidden>삭제</button>
+      <span></span>
+      <button class="btn" type="button" data-close>취소</button>
+      <button class="btn pri" type="submit">저장</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toast" id="toast" popover="manual" role="status" aria-live="polite"></div>
+<noscript><p style="padding:16px">이 캘린더는 자바스크립트가 필요해요.</p></noscript>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
