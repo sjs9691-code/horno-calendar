@@ -189,7 +189,7 @@ function grid() {
 }
 function listItem(e) {
   const r = rel(e), memo = S.notes[e.id], done = isDone(e), ts = e.task ? tStat(e.task) : null;
-  return `<li><button type="button" class="${done ? "done" : ""}${r < 0 ? " other" : ""}" data-id="${e.id}" aria-pressed="${st.sel === e.id}"><b><i class="pill c-${e.c}">${CN[e.c]}</i>${e.task ? `<i class="pill tty">${TYPEL[e.task.type] || "기타"}</i>` : ""}${done ? '<i class="pill ok">완료</i>' : ts && ts.total > 1 && ts.n ? `<i class="pill tty">${ts.n}/${ts.total} 완료</i>` : ""}${r > 0 ? `<i class="pill pin">${esc(S.br)}</i>` : ""}${esc(e.t)}${e.est ? " (예상)" : ""}</b>${e.e !== e.s ? `<span>${fmt(e.s)} ~ ${fmt(e.e)}</span>` : ""}${e.near ? `<span>${e.mine ? "지점" : "가까운 지점"}: ${esc(e.near)}</span>` : ""}${e.d ? `<span>${esc(e.d)}</span>` : ""}${memo ? `<span class="ms">✎ ${esc(memo)}</span>` : ""}</button></li>`;
+  return `<li><button type="button" class="${done ? "done" : ""}${r < 0 ? " other" : ""}" data-id="${e.id}" aria-pressed="${st.sel === e.id}"><b><i class="pill c-${e.c}">${CN[e.c]}</i>${e.task ? `<i class="pill tty">${TYPEL[e.task.type] || "기타"}</i>` : ""}${done ? '<i class="pill ok">완료</i>' : ts && ts.total > 1 && ts.n ? `<i class="pill tty">${ts.n}/${ts.total} 완료</i>` : ""}${r > 0 ? `<i class="pill pin">${esc(S.br)}</i>` : ""}${esc(e.t)}${e.est ? " (예상)" : ""}</b>${e.e !== e.s ? `<span>${fmt(e.s)} ~ ${fmt(e.e)}</span>` : ""}${e.near ? `<span>${e.mine || e.task ? "지점" : "가까운 지점"}: ${esc(e.near)}</span>` : ""}${e.d ? `<span>${esc(e.d)}</span>` : ""}${memo ? `<span class="ms">✎ ${esc(memo)}</span>` : ""}</button></li>`;
 }
 function list() {
   const m = st.m, n = new Date(Date.UTC(2027, m, 0)).getUTCDate(), f = `2027-${pad(m)}-01`;
