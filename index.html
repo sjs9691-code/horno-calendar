@@ -30,11 +30,16 @@
 <header class="top">
   <div class="hd">
     <h1>오르노 외식 마케팅 캘린더 2027</h1>
-    <button class="tbtn" id="theme" type="button">화면 자동</button>
+    <div class="hdt">
+      <button class="tbtn" id="bell" type="button" hidden>공지<b class="bdg" id="bdg" hidden>0</b></button>
+      <button class="tbtn" id="acct" type="button">로그인</button>
+      <button class="tbtn" id="theme" type="button">화면 자동</button>
+    </div>
   </div>
   <p class="lead">공휴일·절기·외식 기념일·축제·박람회·외국인 연휴에 제철 식재료 56종과 오르노 메뉴(피자·빠에야·파스타·샐러드·음료) 적용 아이디어를 겹친 2027년 달력. ‘제철 메뉴’ 보기에서 재료별 제철·피크와 출시 타이밍을 볼 수 있어요.</p>
   <nav class="rib" id="rib" aria-label="월 선택"></nav>
 </header>
+<button class="nbar" id="nbar" type="button" hidden></button>
 
 <details class="ideas" id="ideas">
   <summary><h2 class="st">2027 오르노 아이디어 보드</h2><span class="sc">트렌드 키워드와 축제·이슈를 오르노에 붙여 본 제안 6가지. 누르면 해당 달로 이동해요.</span></summary>
@@ -139,12 +144,21 @@
 <dialog class="sheet" id="form" aria-labelledby="form-t">
   <div class="sh-top"><span class="grab" aria-hidden="true"></span><h3 id="form-t">일정 추가</h3><button class="x" type="button" data-close aria-label="닫기">×</button></div>
   <form class="sh-in fm" id="ff" novalidate>
+    <fieldset class="scope" id="fscope" hidden>
+      <legend>어디에 저장할까요?</legend>
+      <label><input type="radio" name="scope" value="task"><b>실행 일정</b><small>점장 화면에 보이고 완료 체크를 받아요 (체험단·릴스·샤오홍슈 등)</small></label>
+      <label><input type="radio" name="scope" value="my"><b>내 일정</b><small>이 기기에만 저장돼요</small></label>
+    </fieldset>
+    <div class="two" id="ftask" hidden>
+      <label>유형<select name="type"><option value="review">체험단 방문</option><option value="reels">릴스 촬영</option><option value="xhs">샤오홍슈 방문</option><option value="shoot">사진 촬영</option><option value="promo">프로모션</option><option value="etc">기타</option></select></label>
+      <label>지점<select name="tbr"><option value="all">전 지점</option><option value="mapo">마포본점</option><option value="hapjeong">합정점</option><option value="mokdong">목동점</option><option value="sinyongsan">신용산점</option><option value="seoulstation">서울역점</option><option value="seongsu">성수점</option><option value="magok">마곡점</option></select></label>
+    </div>
     <label>제목<input name="t" required maxlength="60" placeholder="예: 성수점 체험단 촬영" autocomplete="off" autofocus></label>
     <div class="two">
       <label>시작일<input type="date" name="s" min="2027-01-01" max="2027-12-31" required></label>
       <label>종료일 <small>하루짜리면 비워 두기</small><input type="date" name="e" min="2027-01-01" max="2027-12-31"></label>
     </div>
-    <div class="two">
+    <div class="two" id="fmine">
       <label>분류<select name="c" id="fc"></select></label>
       <label>지점<select name="near"><option value="">전체·해당 없음</option><option>마포본점</option><option>합정점</option><option>목동점</option><option>신용산점</option><option>서울역점</option><option>성수점</option><option>마곡점</option></select></label>
     </div>

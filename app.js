@@ -6,13 +6,18 @@ const DATA = window.DATA;
 if (!DATA) { $("body").innerHTML = '<p class="empty">데이터를 불러오지 못했어요. 새로고침해 주세요.</p>'; return; }
 
 /* ---------- 상수·도우미 ---------- */
-const CATS = [["hol","공휴일"],["iss","이슈&기념일"],["food","외식·푸드데이"],["evt","행사"],["fest","축제·한강"],["sea","절기·세시"],["inb","외국인 연휴"],["act","오르노 제안"],["menu","시즌 메뉴"],["etc","운영·기타"],["my","내 일정"]];
+const CATS = [["task","실행 일정"],["hol","공휴일"],["iss","이슈&기념일"],["food","외식·푸드데이"],["evt","행사"],["fest","축제·한강"],["sea","절기·세시"],["inb","외국인 연휴"],["act","오르노 제안"],["menu","시즌 메뉴"],["etc","운영·기타"],["my","내 일정"]];
 const VIEWS = ["grid", "list", "season", "year"], VBTN = [["vg", "grid"], ["vl", "list"], ["vs", "season"], ["vy", "year"]];
 const CN = Object.fromEntries(CATS), CO = Object.fromEntries(CATS.map((c, i) => [c[0], i]));
 const DOW = ["일","월","화","수","목","금","토"];
 const BR = ["마포본점","합정점","목동점","신용산점","서울역점","성수점","마곡점"];
 const bk = b => b.replace(/본?점$/, "");
 const BRX = Object.fromEntries(BR.map(b => [b, new RegExp(bk(b) + (b === "성수점" ? "(?!기)" : ""))]));
+// 공유(서버) 데이터: 지점 id, 실행 일정 유형, API 주소
+const BID = { mapo: "마포본점", hapjeong: "합정점", mokdong: "목동점", sinyongsan: "신용산점", seoulstation: "서울역점", seongsu: "성수점", magok: "마곡점" };
+const BIDS = Object.keys(BID), BNID = Object.fromEntries(BIDS.map(k => [BID[k], k]));
+const TYPEL = { review: "체험단 방문", reels: "릴스 촬영", xhs: "샤오홍슈 방문", shoot: "사진 촬영", promo: "프로모션", etc: "기타" };
+const API = "https://horno-calendar-api.netlify.app/api";
 const GN = { f: "과일", v: "채소·허브", s: "해산물" }, USES = ["피자","빠에야","파스타","샐러드","사이드","디저트","음료"];
 const Y0 = "2027-01-01", Y1 = "2027-12-31";
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -43,8 +48,9 @@ const S = (() => {
   if (fresh) { try { const old = JSON.parse(localStorage.getItem("horno27") || "null"); if (old) { o.on = old.on; o.view = old.view; } } catch (_) {} }
   let on = Array.isArray(o.on) ? o.on.filter(k => Object.hasOwn(CN, k)) : CATS.map(c => c[0]);
   if (fresh && Array.isArray(o.on)) on = [...new Set([...on, "menu", "my"])];
+  if (!o.tk && !on.includes("task")) on.unshift("task"); // 실행 일정 분류가 생기기 전 저장분
   return {
-    v: 2, on,
+    v: 2, tk: 1, on, seen: typeof o.seen === "number" ? o.seen : 0,
     view: VIEWS.includes(o.view) ? o.view : null,
     br: BR.includes(o.br) ? o.br : "",
     theme: ["auto", "light", "dark"].includes(o.theme) ? o.theme : "auto",
@@ -70,16 +76,36 @@ function syncIn() {
   return true;
 }
 
+/* ---------- 로그인·공유 데이터 (서버) ---------- */
+const AKEY = "horno27.auth", BKEY = "horno27.board";
+const readJSON = k => { try { return JSON.parse(localStorage.getItem(k) || "null"); } catch (_) { return null; } };
+let AUTH = (a => (a && typeof a.token === "string" && a.me && (a.me.role === "admin" || a.me.role === "manager") ? a : null))(readJSON(AKEY));
+let SH = AUTH ? readJSON(BKEY) : null; // 마지막으로 받은 보드 (오프라인에서도 보이게)
+const isAdmin = () => !!AUTH && AUTH.me.role === "admin", isMgr = () => !!AUTH && AUTH.me.role === "manager";
+const myBid = () => (isMgr() ? AUTH.me.branch : null);
+
 /* ---------- 데이터 ---------- */
-const BASE = DATA.events.map(e => ({ ...e, e: e.e || e.s, id: "e" + hid(e.s + "|" + e.t) }));
+const BASE =DATA.events.map(e => ({ ...e, e: e.e || e.s, id: "e" + hid(e.s + "|" + e.t) }));
 const HOL = new Set();
 for (const e of BASE) if (e.c === "hol") for (let d = dt(e.s); iso(d) <= e.e; d = add(d, 1)) HOL.add(iso(d));
 let EV = [], EVM = new Map();
 function build() {
   const my = S.my.map(u => ({ id: u.id, t: u.t, s: u.s, e: u.e && u.e >= u.s ? u.e : u.s, c: Object.hasOwn(CN, u.c) ? u.c : "my", near: u.near || "", d: u.d || "", mine: 1 }));
-  EV = [...BASE, ...my];
+  const tasks = AUTH && SH && Array.isArray(SH.tasks) ? SH.tasks.filter(k => k && isDay(k.s) && typeof k.t === "string").map(k => ({ id: "t" + k.id, t: k.t, s: k.s, e: isDay(k.e) && k.e >= k.s ? k.e : k.s, c: "task", d: k.d || "", near: k.branch === "all" ? "전 지점" : BID[k.branch] || "", task: k })) : [];
+  EV = [...BASE, ...my, ...tasks];
   EVM = new Map(EV.map(e => [e.id, e]));
 }
+// 실행 일정 완료 상태: 점장은 자기 지점, 관리자는 해당 지점 전체 기준
+const tBids = k => (k.branch === "all" ? BIDS : [k.branch]);
+const tChk = (k, b) => (SH && SH.branches && SH.branches[b] && SH.branches[b].checks && SH.branches[b].checks[k.id]) || null;
+function tStat(k) {
+  if (isMgr()) { const c = tChk(k, myBid()); return { done: !!c, n: c ? 1 : 0, total: 1 }; }
+  const bs = tBids(k), n = bs.filter(b => tChk(k, b)).length;
+  return { done: n === bs.length, n, total: bs.length };
+}
+const isDone = e => (e.task ? tStat(e.task).done : !!S.done[e.id]);
+const donePre = e => { if (!e.task) return S.done[e.id] ? "✓ " : ""; const s = tStat(e.task); return s.done ? "✓ " : s.total > 1 && s.n ? `${s.n}/${s.total} ` : ""; };
+const when = ms => { const d = new Date(ms); return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 const IG = DATA.ings.map((g, i) => ({ ...g, id: i }));
 const startOf = g => { for (const x of g.m) { const pv = x === 1 ? 12 : x - 1; if (!g.m.includes(pv)) return x; } return g.m[0]; };
 const runTxt = a => { if (!a.length) return ""; const s = startOf({ m: a }); let e = s; while (a.includes(e === 12 ? 1 : e + 1) && (e === 12 ? 1 : e + 1) !== s) e = e === 12 ? 1 : e + 1; return s === e ? `${s}월` : `${s}~${e}월`; };
@@ -103,7 +129,7 @@ const dday = e => {
   if (b >= 0) return { t: a === 0 && b === 0 ? "오늘" : "진행 중", c: "now" };
   return { t: "지남", c: "past" };
 };
-const evCls = e => { const r = rel(e); return `c-${e.c}${e.est ? " est" : ""}${S.done[e.id] ? " done" : ""}${r > 0 ? " mine" : r < 0 ? " other" : ""}${S.notes[e.id] ? " memo" : ""}`; };
+const evCls = e => { const r = rel(e); return `c-${e.c}${e.est ? " est" : ""}${isDone(e) ? " done" : ""}${r > 0 ? " mine" : r < 0 ? " other" : ""}${S.notes[e.id] ? " memo" : ""}`; };
 
 /* ---------- 렌더: 상단 ---------- */
 function rib() {
@@ -115,9 +141,9 @@ function rib() {
   }).join("");
 }
 function flt() {
-  const all = CATS.every(([k]) => st.on.has(k));
+  const cats = CATS.filter(([k]) => k !== "task" || AUTH), all = cats.every(([k]) => st.on.has(k));
   $("flt").innerHTML = `<button type="button" class="fc all" data-fc="all" aria-pressed="${all}">전체</button>` +
-    CATS.map(([k, n]) => `<button type="button" class="fc" data-fc="${k}" aria-pressed="${st.on.has(k)}"><i class="sw c-${k}"></i>${n}</button>`).join("");
+    cats.map(([k, n]) => `<button type="button" class="fc" data-fc="${k}" aria-pressed="${st.on.has(k)}"><i class="sw c-${k}"></i>${n}</button>`).join("");
 }
 function bar() {
   $("mt").textContent = `2027년 ${st.m}월`;
@@ -145,21 +171,21 @@ function grid() {
     h += days.map((d, i) => {
       const s = iso(d), o = d.getUTCMonth() + 1 !== m;
       const cls = `dn${i === 0 ? " sun" : i === 6 ? " sat" : ""}${HOL.has(s) ? " hol" : ""}${o ? " out" : ""}${s === TODAY ? " today" : ""}`;
-      if (s < Y0 || s > Y1) return `<div class="${cls}" style="grid-column:${i + 1}">${d.getUTCDate()}</div>`;
+      if (s < Y0 || s > Y1 || isMgr()) return `<div class="${cls}" style="grid-column:${i + 1}">${d.getUTCDate()}</div>`;
       return `<button type="button" class="${cls}" data-add="${s}" style="grid-column:${i + 1}" aria-label="${fmt(s)}${s === TODAY ? ", 오늘" : ""}${HOL.has(s) ? ", 공휴일" : ""}. 이날 일정 추가"${o ? ' tabindex="-1"' : ""}>${d.getUTCDate()}</button>`;
     }).join("");
     h += its.map(({ e, c1, c2, ln }) => {
       const multi = e.e !== e.s, outAll = e.e < f || e.s > l;
       const cls = `ev ${evCls(e)}${multi ? "" : " one"}${e.s < a ? " cl" : ""}${e.e > b ? " cr" : ""}${outAll ? " dim" : ""}`;
-      return `<button type="button" class="${cls}" data-id="${e.id}" aria-pressed="${st.sel === e.id}" style="grid-row:${ln + 2};grid-column:${c1 + 1}/${c2 + 2}" title="${esc(e.t)}${e.est ? " (예상)" : ""}${S.notes[e.id] ? " · 메모 있음" : ""}">${S.done[e.id] ? "✓ " : ""}${esc(e.t)}</button>`;
+      return `<button type="button" class="${cls}" data-id="${e.id}" aria-pressed="${st.sel === e.id}" style="grid-row:${ln + 2};grid-column:${c1 + 1}/${c2 + 2}" title="${esc(e.t)}${e.est ? " (예상)" : ""}${S.notes[e.id] ? " · 메모 있음" : ""}">${donePre(e)}${esc(e.t)}</button>`;
     }).join("");
     h += `</div></div>`;
   }
   return h + `</div>`;
 }
 function listItem(e) {
-  const r = rel(e), memo = S.notes[e.id], done = !!S.done[e.id];
-  return `<li><button type="button" class="${done ? "done" : ""}${r < 0 ? " other" : ""}" data-id="${e.id}" aria-pressed="${st.sel === e.id}"><b><i class="pill c-${e.c}">${CN[e.c]}</i>${done ? '<i class="pill ok">완료</i>' : ""}${r > 0 ? `<i class="pill pin">${esc(S.br)}</i>` : ""}${esc(e.t)}${e.est ? " (예상)" : ""}</b>${e.e !== e.s ? `<span>${fmt(e.s)} ~ ${fmt(e.e)}</span>` : ""}${e.near ? `<span>${e.mine ? "지점" : "가까운 지점"}: ${esc(e.near)}</span>` : ""}${e.d ? `<span>${esc(e.d)}</span>` : ""}${memo ? `<span class="ms">✎ ${esc(memo)}</span>` : ""}</button></li>`;
+  const r = rel(e), memo = S.notes[e.id], done = isDone(e), ts = e.task ? tStat(e.task) : null;
+  return `<li><button type="button" class="${done ? "done" : ""}${r < 0 ? " other" : ""}" data-id="${e.id}" aria-pressed="${st.sel === e.id}"><b><i class="pill c-${e.c}">${CN[e.c]}</i>${e.task ? `<i class="pill tty">${TYPEL[e.task.type] || "기타"}</i>` : ""}${done ? '<i class="pill ok">완료</i>' : ts && ts.total > 1 && ts.n ? `<i class="pill tty">${ts.n}/${ts.total} 완료</i>` : ""}${r > 0 ? `<i class="pill pin">${esc(S.br)}</i>` : ""}${esc(e.t)}${e.est ? " (예상)" : ""}</b>${e.e !== e.s ? `<span>${fmt(e.s)} ~ ${fmt(e.e)}</span>` : ""}${e.near ? `<span>${e.mine ? "지점" : "가까운 지점"}: ${esc(e.near)}</span>` : ""}${e.d ? `<span>${esc(e.d)}</span>` : ""}${memo ? `<span class="ms">✎ ${esc(memo)}</span>` : ""}</button></li>`;
 }
 function list() {
   const m = st.m, n = new Date(Date.UTC(2027, m, 0)).getUTCDate(), f = `2027-${pad(m)}-01`;
@@ -199,6 +225,7 @@ function season() {
 
 /* ---------- 렌더: 연간표 (본사 연간계획표 양식) ---------- */
 const YROWS = [
+  ["실행 일정 (체험단·릴스 등)", e => e.c === "task"],
   ["신메뉴·시즌 메뉴", e => e.c === "menu"],
   ["마케팅", e => e.c === "act"],
   ["운영·기타", e => e.c === "etc"],
@@ -211,10 +238,10 @@ function yearView() {
   h += `<div class="scroll"><table class="yt"><thead><tr><th class="nm">구분</th>${[...Array(12)].map((_, i) => `<th class="${i + 1 === st.m ? "cur" : ""}${i + 1 === cm ? " now" : ""}">${i + 1}월</th>`).join("")}</tr></thead><tbody>`;
   for (const [label, fn] of YROWS) {
     const rows = EV.filter(e => fn(e) && rel(e) >= 0);
-    if (label === "내 일정" && !rows.length) continue;
+    if ((label === "내 일정" || label.startsWith("실행")) && !rows.length) continue;
     h += `<tr><th class="nm">${label}</th>${[...Array(12)].map((_, i) => {
       const its = rows.filter(e => +e.s.slice(5, 7) === i + 1).sort(sortEv);
-      return `<td class="${i + 1 === st.m ? "cur" : ""}">${its.map(e => `<button type="button" class="yi${S.done[e.id] ? " done" : ""}" data-id="${e.id}" aria-pressed="${st.sel === e.id}"><span class="d">${+e.s.slice(8)}일</span>${S.done[e.id] ? "✓ " : ""}${esc(e.t)}${e.est ? " (예상)" : ""}</button>`).join("")}</td>`;
+      return `<td class="${i + 1 === st.m ? "cur" : ""}">${its.map(e => `<button type="button" class="yi${isDone(e) ? " done" : ""}" data-id="${e.id}" aria-pressed="${st.sel === e.id}"><span class="d">${+e.s.slice(8)}일</span>${donePre(e)}${esc(e.t)}${e.est ? " (예상)" : ""}</button>`).join("")}</td>`;
     }).join("")}</tr>`;
   }
   return h + `</tbody></table></div>`;
@@ -226,6 +253,7 @@ function gcal(e) {
   return "https://calendar.google.com/calendar/render?" + p.toString();
 }
 function evDet(e) {
+  if (e.task) return taskDet(e);
   const dd = dday(e), done = !!S.done[e.id];
   return `<div class="dh"><span class="pill c-${e.c}">${CN[e.c]}</span><span class="dd ${dd.c}">${dd.t}</span></div>
 <h3 class="dtt" id="dlg-t">${esc(e.t)}</h3>
@@ -234,11 +262,11 @@ ${e.est ? '<span class="estn">2027 일정 미발표 · 예년 기준 예상 날�
 ${e.near ? `<p class="near"><b>${e.mine ? "지점" : "가까운 지점"}</b>${esc(e.near)}</p>` : ""}
 ${e.d ? `<p>${esc(e.d)}</p>` : ""}
 ${e.tip ? `<div class="tip"><b>오르노 활용</b>${esc(e.tip)}</div>` : ""}
-<div class="mtool">
+${isMgr() ? "" : `<div class="mtool">
   <button type="button" class="btn donebtn${done ? " on" : ""}" data-act="done" aria-pressed="${done}">${done ? "✓ 완료함" : "완료 표시"}</button>
   <label class="mlab" for="memo-${e.id}">내 메모<span class="saved" aria-live="polite"></span></label>
   <textarea id="memo-${e.id}" data-memo="${e.id}" rows="3" placeholder="진행 상황·담당자·확정 날짜 등. 이 기기에만 저장돼요.">${esc(S.notes[e.id] || "")}</textarea>
-</div>
+</div>`}
 <div class="acts">
   <a class="btn" href="${esc(gcal(e))}" target="_blank" rel="noopener">구글 캘린더에 추가 ↗</a>
   <button type="button" class="btn" data-act="ics1">.ics 받기</button>
@@ -254,25 +282,52 @@ ${g.used ? '<div class="tip"><b>재출시 + 응용</b>검증된 메뉴는 그대
 ${g.note ? `<p style="margin-top:10px">${esc(g.note)}</p>` : ""}
 <p class="launch"><b>출시 타이밍</b> ${esc(launchTxt(g))}</p>`;
 }
+function taskDet(e) {
+  const k = e.task, dd = dday(e), s = tStat(k);
+  let h = `<div class="dh"><span class="pill c-task">실행 일정</span><span class="pill tty">${TYPEL[k.type] || "기타"}</span><span class="dd ${dd.c}">${dd.t}</span></div>
+<h3 class="dtt" id="dlg-t">${esc(k.t)}</h3>
+<time datetime="${e.s}">2027년 ${fmt(e.s)}${e.e !== e.s ? ` ~ ${fmt(e.e)}` : ""}</time>
+<p class="near"><b>지점</b>${esc(e.near)}</p>
+${k.d ? `<p class="pre">${esc(k.d)}</p>` : ""}`;
+  if (isMgr()) {
+    const c = tChk(k, myBid());
+    h += `<div class="tchk">${c
+      ? `<p class="okline">✓ 완료 체크함 · ${when(c.at)}</p>${c.note ? `<p class="pre">${esc(c.note)}</p>` : ""}<button type="button" class="btn" data-ta="tundo">완료 취소</button>`
+      : `<label class="mlab" for="tnote">메모 (선택)</label><textarea id="tnote" rows="2" maxlength="300" placeholder="예: 블로거 3명 방문, 촬영 2시간"></textarea><button type="button" class="btn pri big" data-ta="tdone">완료 체크</button><p class="note" style="margin:0">체크하면 관리자 화면에 바로 보여요.</p>`}</div>`;
+  } else if (isAdmin()) {
+    h += `<div class="tchk"><h4>지점 확인 ${s.n}/${s.total}</h4><ul class="bst">${tBids(k).map(b => { const c = tChk(k, b); return `<li class="${c ? "y" : ""}"><b>${BID[b]}</b><span>${c ? `✓ ${when(c.at)}${c.note ? ` · ${esc(c.note)}` : ""}` : "아직 체크 전"}</span></li>`; }).join("")}</ul></div>
+<div class="acts"><button type="button" class="btn" data-ta="tedit">수정·삭제</button><button type="button" class="btn" data-act="copy">링크 복사</button></div>`;
+  }
+  return h;
+}
+function tkHTML() {
+  if (!AUTH) return "";
+  const from = TODAY < Y0 ? Y0 : TODAY, back = iso(add(dt(from), -14));
+  const all = EV.filter(e => e.task).sort(sortEv), pend = all.filter(e => !isDone(e)).length;
+  const arr = all.filter(e => e.e >= back && (!isDone(e) || e.e >= from)).slice(0, 8);
+  const title = isMgr() ? `${esc(AUTH.me.name)} 실행 일정` : "실행 일정 현황";
+  return `<section class="card up tk"><h3>${title} <small>남은 ${pend}건</small></h3>${arr.length ? `<ul>${arr.map(e => { const s = tStat(e.task), dd = dday(e); return `<li><button type="button" data-id="${e.id}" data-go="1" class="${s.done ? "done" : ""}"><span class="dd ${s.done ? "ok" : dd.c}">${s.done ? "완료" : dd.t}</span><span class="ut">${esc(e.t)}</span><time>${s.total > 1 ? `${s.n}/${s.total}` : fmtS(e.s)}</time></button></li>`; }).join("")}</ul>` : `<p class="note" style="margin:0">${isAdmin() ? "‘+ 일정’에서 실행 일정을 등록하면 해당 지점 점장 화면에 보여요." : "아직 등록된 실행 일정이 없어요."}</p>`}</section>`;
+}
 function detHTML() {
   const e = st.det === "ev" && st.sel ? EVM.get(st.sel) : null, g = st.det === "ing" && st.ing != null ? IG[st.ing] : null;
   if (e) return evDet(e);
   if (g) return ingDet(g);
-  return '<h3 class="dtt" id="dlg-t" style="margin-top:0">상세</h3><p class="note" style="margin:0">일정이나 재료를 누르면 설명과 오르노 활용 아이디어가 여기에 나와요. 날짜 숫자를 누르면 그날 내 일정을 추가할 수 있어요.</p>';
+  return `<h3 class="dtt" id="dlg-t" style="margin-top:0">상세</h3><p class="note" style="margin:0">${isMgr() ? "일정을 누르면 설명이 나와요. 우리 지점 실행 일정(체험단·릴스·샤오홍슈 등)은 여기서 완료 체크를 해 주세요." : "일정이나 재료를 누르면 설명과 오르노 활용 아이디어가 여기에 나와요. 날짜 숫자를 누르면 그날 일정을 추가할 수 있어요."}</p>`;
 }
 
 /* ---------- 렌더: 사이드바 ---------- */
 function upHTML() {
   if (TODAY > Y1) return "";
   const from = TODAY < Y0 ? Y0 : TODAY, lim = iso(add(dt(from), 21));
-  const arr = EV.filter(e => st.on.has(e.c) && e.e >= from && rel(e) >= 0 && (e.c !== "sea" || e.k)).sort(sortEv);
+  const arr = EV.filter(e => st.on.has(e.c) && e.c !== "task" && e.e >= from && rel(e) >= 0 && (e.c !== "sea" || e.k)).sort(sortEv);
   let pick = arr.filter(e => e.s <= lim);
   if (pick.length < 5) pick = arr.slice(0, 5);
   pick = pick.slice(0, 8);
   const head = TODAY < Y0 ? `<small>2027년까지 D-${diff(Y0, TODAY)}</small>` : `<small>오늘 ${fmtS(TODAY)}${S.br ? ` · ${esc(S.br)}` : ""}</small>`;
-  return `<section class="card up"><h3>다가오는 일정 ${head}</h3>${pick.length ? `<ul>${pick.map(e => { const dd = dday(e); return `<li><button type="button" data-id="${e.id}" data-go="1" class="${S.done[e.id] ? "done" : ""}"><span class="dd ${dd.c}">${dd.t}</span><span class="ut"><i class="sw c-${e.c}"></i>${esc(e.t)}</span><time datetime="${e.s}">${fmtS(e.s)}</time></button></li>`; }).join("")}</ul>` : '<p class="note" style="margin:0">선택한 분류에 다가오는 일정이 없어요.</p>'}</section>`;
+  return `<section class="card up"><h3>다가오는 일정 ${head}</h3>${pick.length ? `<ul>${pick.map(e => { const dd = dday(e); return `<li><button type="button" data-id="${e.id}" data-go="1" class="${isDone(e) ? "done" : ""}"><span class="dd ${dd.c}">${dd.t}</span><span class="ut"><i class="sw c-${e.c}"></i>${esc(e.t)}</span><time datetime="${e.s}">${fmtS(e.s)}</time></button></li>`; }).join("")}</ul>` : '<p class="note" style="margin:0">선택한 분류에 다가오는 일정이 없어요.</p>'}</section>`;
 }
 function chkCard(t, title, arr, cls = "") {
+  if (isMgr()) return `<section class="card ${cls}"><h3>${title}</h3><ul>${arr.map(x => `<li>${esc(x)}</li>`).join("")}</ul></section>`; // 점장은 보기만
   const keys = arr.map(x => `${t}:${st.m}:${x}`), n = keys.filter(k => S.chk[k]).length;
   return `<section class="card ck ${cls}"><h3>${title} <small class="prog" data-prog>${n}/${arr.length}</small></h3><ul class="chk">${arr.map((x, i) => `<li><label><input type="checkbox" data-chk="${esc(keys[i])}" ${S.chk[keys[i]] ? "checked" : ""}><span>${esc(x)}</span></label></li>`).join("")}</ul></section>`;
 }
@@ -283,7 +338,7 @@ function side() {
   const li = a => `<ul>${a.map(x => `<li>${esc(x)}</li>`).join("")}</ul>`, ch = a => `<div class="chips">${a.map(x => `<span>${esc(x)}</span>`).join("")}</div>`;
   $("side").innerHTML =
     (sideDet() ? `<section class="card det"><div class="dc">${detHTML()}</div></section>` : "") +
-    upHTML() +
+    tkHTML() + upHTML() +
     `<section class="card pt"><h3>${st.m}월 포인트</h3><p>${esc(mo.note)}</p></section>` +
     chkCard("r", "프로모션 아이디어", mo.promo, "menu-l") +
     chkCard("p", "미리 준비하기", mo.prep) +
@@ -311,7 +366,7 @@ function renderBody() {
   renderBody.m = st.m; renderBody.v = st.view;
 }
 function render() {
-  rib(); flt(); bar(); renderBody(); side();
+  rib(); flt(); bar(); renderBody(); side(); renderTeam();
   if ($("sheet").open && sheetMode === "det") {
     const none = st.det === "ev" ? !st.sel || !EVM.has(st.sel) : st.ing == null;
     if (none) $("sheet").close(); else $("sheetc").innerHTML = `<div class="dc">${detHTML()}</div>`;
@@ -397,12 +452,35 @@ for (const d of [$("sheet"), $("form")]) {
 }
 
 const F = n => $("ff").elements.namedItem(n);
-$("fc").innerHTML = [["my", "내 일정"], ...CATS.filter(c => c[0] !== "my")].map(([k, n]) => `<option value="${k}">${n}</option>`).join("");
+$("fc").innerHTML = [["my", "내 일정"], ...CATS.filter(c => c[0] !== "my" && c[0] !== "task")].map(([k, n]) => `<option value="${k}">${n}</option>`).join("");
+// 저장 위치: 관리자는 '실행 일정'(서버·점장 공유)과 '내 일정'(이 기기) 중 고름
+const scopeOf = () => { const r = $("ff").querySelector("[name=scope]:checked"); return r ? r.value : "my"; };
+function setScope(v) {
+  $("ftask").hidden = v !== "task"; $("fmine").hidden = v === "task";
+  F("t").placeholder = v === "task" ? "예: 성수점 체험단 방문 (블로거 3명)" : "예: 성수점 체험단 촬영";
+  if (v === "task") autoTitle();
+}
+let lastAuto = "";
+function autoTitle() {
+  const b = F("tbr").value, name = `${b === "all" ? "전 지점" : BID[b]} ${TYPEL[F("type").value]}`;
+  if (!F("t").value.trim() || F("t").value === lastAuto) { F("t").value = name; lastAuto = name; }
+}
+$("ff").addEventListener("change", ev => {
+  const n = ev.target.name;
+  if (n === "scope") setScope(scopeOf());
+  else if ((n === "type" || n === "tbr") && scopeOf() === "task") autoTitle();
+});
 function openForm(e, date) {
-  const f = $("ff");
-  f.reset(); $("ferr").textContent = ""; F("t").removeAttribute("aria-invalid");
+  if (isMgr()) return; // 점장은 보기·체크만
+  const f = $("ff"), task = e && e.task;
+  f.reset(); $("ferr").textContent = ""; F("t").removeAttribute("aria-invalid"); lastAuto = "";
   f.dataset.id = e ? e.id : "";
-  $("form-t").textContent = e ? "내 일정 수정" : "일정 추가";
+  $("form-t").textContent = task ? "실행 일정 수정" : e ? "내 일정 수정" : "일정 추가";
+  const scope = task ? "task" : e ? "my" : isAdmin() ? "task" : "my";
+  $("fscope").hidden = !isAdmin() || !!e;
+  for (const r of f.querySelectorAll("[name=scope]")) r.checked = r.value === scope;
+  if (task) { F("type").value = task.type; F("tbr").value = task.branch; }
+  else { F("type").value = "review"; F("tbr").value = BNID[S.br] || "all"; }
   F("t").value = e ? e.t : "";
   F("s").value = e ? e.s : date || (in27() && +TODAY.slice(5, 7) === st.m ? TODAY : `2027-${pad(st.m)}-01`);
   F("e").value = e && e.e !== e.s ? e.e : "";
@@ -410,17 +488,33 @@ function openForm(e, date) {
   F("near").value = e ? e.near : S.br || "";
   F("d").value = e ? e.d : "";
   $("fdel").hidden = !e;
+  setScope(scope);
   const d = $("form"); unclose(d);
   if (!d.open) d.showModal();
 }
-$("ff").addEventListener("submit", ev => {
+$("ff").addEventListener("submit", async ev => {
   ev.preventDefault();
-  if ($("form").classList.contains("closing")) return; // 저장 두 번 누름 방지
+  if ($("form").classList.contains("closing") || $("ff").dataset.busy) return; // 저장 두 번 누름 방지
   const t = F("t").value.trim(), s = F("s").value, e = F("e").value, err = msg => { $("ferr").textContent = msg; };
   if (!t) { F("t").setAttribute("aria-invalid", "true"); F("t").focus(); return err("제목을 적어 주세요."); }
   if (!isDay(s)) return err("시작일을 2027년 안에서 골라 주세요.");
   if (e && !isDay(e)) return err("종료일을 2027년 안에서 골라 주세요.");
   if (e && e < s) return err("종료일이 시작일보다 빨라요.");
+  if (scopeOf() === "task" && isAdmin()) {
+    const id0 = $("ff").dataset.id, btn = $("ff").querySelector("[type=submit]");
+    const task = { id: id0 && id0.startsWith("tk") ? id0.slice(1) : undefined, s, e: e || "", t, type: F("type").value, branch: F("tbr").value, d: F("d").value.trim() };
+    $("ff").dataset.busy = "1"; btn.disabled = true;
+    try {
+      const j = await api("task.save", { task });
+      setBoard(j);
+      if (!st.on.has("task")) { st.on.add("task"); S.on = [...st.on]; savePrefs(); }
+      closeDlg($("form"));
+      go(+s.slice(5, 7), "t" + j.id);
+      toast(task.id ? "실행 일정을 고쳤어요." : `실행 일정을 등록했어요. ${task.branch === "all" ? "모든 지점" : BID[task.branch]} 점장 화면에 바로 보여요.`);
+    } catch (er) { err(er.message); }
+    finally { delete $("ff").dataset.busy; btn.disabled = false; }
+    return;
+  }
   const id = $("ff").dataset.id || "u" + Date.now().toString(36);
   $("ff").dataset.id = id;
   const item = { id, t, s, e: e && e > s ? e : s, c: Object.hasOwn(CN, F("c").value) ? F("c").value : "my", near: F("near").value, d: F("d").value.trim() };
@@ -433,7 +527,17 @@ $("ff").addEventListener("submit", ev => {
   go(+s.slice(5, 7), id);
   toast(i >= 0 ? "수정했어요." : "일정을 추가했어요. 이 기기에 저장돼요.");
 });
-$("fdel").addEventListener("click", () => {
+$("fdel").addEventListener("click", async () => {
+  const fid = $("ff").dataset.id;
+  if (fid && fid.startsWith("tk")) { // 실행 일정(서버) 삭제
+    const k = EVM.get(fid);
+    if (!window.confirm(`‘${k ? k.t : "이 일정"}’을 지울까요? 점장 화면과 완료 기록에서도 사라져요.`)) return;
+    $("fdel").disabled = true;
+    try { setBoard(await api("task.del", { id: fid.slice(1) })); st.sel = null; setHash(); closeDlg($("form")); render(); toast("실행 일정을 지웠어요."); }
+    catch (er) { $("ferr").textContent = er.message; }
+    finally { $("fdel").disabled = false; }
+    return;
+  }
   syncIn();
   const id = $("ff").dataset.id, i = S.my.findIndex(x => x.id === id);
   if (i < 0) return;
@@ -454,6 +558,244 @@ function toast(msg, action) {
   clearTimeout(toastT); toastT = setTimeout(hideToast, action ? 6500 : 2800);
 }
 function hideToast() { try { $("toast").hidePopover(); } catch (_) {} }
+
+/* ---------- 관리자·점장: 서버 통신 ---------- */
+// 쓰기 요청(체크·저장·읽음)은 한 번에 하나씩 차례로 보내고, 그동안 자동 새로고침은 쉬어서
+// 늦게 도착한 옛날 응답이 방금 한 체크를 덮지 않게 한다.
+let pend = 0, chain = Promise.resolve();
+function api(a, payload) {
+  if (a === "board" || a === "login") return send(a, payload);
+  pend++;
+  const run = () => send(a, payload);
+  const p = chain.then(run, run);
+  chain = p.catch(() => {});
+  return p.finally(() => { pend--; });
+}
+async function send(a, payload) {
+  let r;
+  try {
+    r = await fetch(API, { method: "POST", headers: { "content-type": "application/json", ...(AUTH ? { authorization: "Bearer " + AUTH.token } : {}) }, body: JSON.stringify({ a, ...(payload || {}) }) });
+  } catch (_) { throw new Error("인터넷 연결을 확인해 주세요."); }
+  let j = null;
+  try { j = await r.json(); } catch (_) {}
+  if (r.status === 401 && a !== "login") { logout(true); throw new Error((j && j.error) || "다시 로그인해 주세요."); }
+  if (!r.ok) throw new Error((j && j.error) || "서버 연결이 안 돼요. 잠시 후 다시 해 주세요.");
+  return j;
+}
+function setBoard(j) {
+  if (!j || !Array.isArray(j.tasks)) return;
+  if (SH && typeof SH.at === "number" && typeof j.at === "number" && j.at < SH.at) return; // 더 오래된 응답은 버림
+  SH = { tasks: j.tasks, notices: Array.isArray(j.notices) ? j.notices : [], branches: obj(j.branches), at: j.at };
+  if (j.me && AUTH) { AUTH.me = j.me; try { localStorage.setItem(AKEY, JSON.stringify(AUTH)); } catch (_) {} }
+  try { localStorage.setItem(BKEY, JSON.stringify(SH)); } catch (_) {}
+  build();
+  if (st.sel && !EVM.has(st.sel)) st.sel = null;
+}
+const typing = () => { const a = document.activeElement; return !!a && a.matches("textarea, input:not([type]), input[type=text], input[type=password], input[type=search]"); };
+let refreshing = false;
+async function refreshBoard(loud) {
+  if (!AUTH || refreshing || pend) return false;
+  refreshing = true;
+  try {
+    const j = await api("board");
+    if (pend) return false; // 기다리는 사이 쓰기가 시작됐으면 이번 응답은 쓰지 않음
+    setBoard(j);
+    if (typing()) renderTeam(); else { render(); refreshSheet(); }
+    if (isMgr() && unreadNotices().length && !$("sheet").open && !sessionStorage.getItem("horno27.nshown")) { sessionStorage.setItem("horno27.nshown", "1"); openNotices(); }
+    return true;
+  } catch (e) { if (loud) toast(e.message); return false; }
+  finally { refreshing = false; }
+}
+function refreshSheet() {
+  if (!$("sheet").open) return;
+  if (sheetMode === "notices") $("sheetc").innerHTML = `<div class="dc">${noticesHTML()}</div>`;
+  else if (sheetMode === "acct") $("sheetc").innerHTML = `<div class="dc">${acctHTML()}</div>`;
+}
+async function doLogin(code, btn) {
+  if (!code) { $("lgerr").textContent = "접속 코드를 넣어 주세요."; return; }
+  if (btn) btn.disabled = true;
+  try {
+    const j = await api("login", { code });
+    AUTH = { token: j.token, me: j.me };
+    localStorage.setItem(AKEY, JSON.stringify(AUTH));
+    if (isMgr()) S.br = AUTH.me.name; // 점장은 자기 지점 기준으로
+    st.on.add("task"); S.on = [...st.on]; savePrefs();
+    sessionStorage.removeItem("horno27.nshown");
+    setBoard(j);
+    closeDlg($("sheet"));
+    render();
+    toast(isAdmin() ? "관리자로 로그인했어요." : `${AUTH.me.name} 점장으로 로그인했어요.`);
+    if (isMgr() && unreadNotices().length) { sessionStorage.setItem("horno27.nshown", "1"); setTimeout(openNotices, 320); }
+  } catch (e) {
+    if ($("lgerr")) $("lgerr").textContent = e.message; else toast(e.message);
+  } finally { if (btn) btn.disabled = false; }
+}
+function logout(expired) {
+  AUTH = null; SH = null;
+  try { localStorage.removeItem(AKEY); localStorage.removeItem(BKEY); sessionStorage.removeItem("horno27.nshown"); } catch (_) {}
+  build();
+  if (st.sel && !EVM.has(st.sel)) st.sel = null;
+  if ($("sheet").open && sheetMode !== "det") closeDlg($("sheet"));
+  render();
+  toast(expired ? "로그인이 만료됐어요. 다시 로그인해 주세요." : "로그아웃했어요.");
+}
+
+/* ---------- 공지·알림 ---------- */
+function unreadNotices() {
+  if (!isMgr() || !SH) return [];
+  const rd = (SH.branches[myBid()] && SH.branches[myBid()].reads) || {};
+  return (SH.notices || []).filter(n => !(rd[n.id] >= n.rev)).sort((a, b) => b.rev - a.rev);
+}
+function allChecks() {
+  if (!SH) return [];
+  const out = [];
+  for (const b of BIDS) {
+    const cs = (SH.branches[b] && SH.branches[b].checks) || {};
+    for (const [id, c] of Object.entries(cs)) { const k = (SH.tasks || []).find(x => x.id === id); if (k && c && c.at) out.push({ b, k, c }); }
+  }
+  return out.sort((x, y) => y.c.at - x.c.at);
+}
+const newChecks = () => (isAdmin() ? allChecks().filter(x => x.c.at > (S.seen || 0)) : []);
+function renderTeam() {
+  const on = !!AUTH;
+  $("acct").textContent = !on ? "로그인" : isAdmin() ? "관리자" : `${AUTH.me.name} 점장`;
+  $("acct").classList.toggle("on", on);
+  $("bell").hidden = !on;
+  const un = isMgr() ? unreadNotices() : newChecks();
+  $("bdg").hidden = !un.length; $("bdg").textContent = un.length;
+  $("bell").setAttribute("aria-label", isMgr() ? `공지 (안 읽은 공지 ${un.length}건)` : `공지·알림 (새 완료 체크 ${un.length}건)`);
+  const nb = $("nbar");
+  if (!un.length) nb.hidden = true;
+  else {
+    nb.hidden = false;
+    nb.innerHTML = isMgr()
+      ? `<b>새 공지 ${un.length}</b><span>${esc(un[0].title)}</span><em>보기 →</em>`
+      : `<b>완료 체크 ${un.length}</b><span>${esc(BID[un[0].b])} · ${esc(un[0].k.t)}${un[0].c.note ? ` · ${esc(un[0].c.note)}` : ""}</span><em>보기 →</em>`;
+  }
+  const root = document.documentElement;
+  root.classList.toggle("r-mgr", isMgr()); root.classList.toggle("r-adm", isAdmin());
+  $("dadd").textContent = isMgr() ? "공지" : "+ 일정";
+}
+let ntab = "n", seenBefore = 0;
+function openNotices(tab) {
+  if (!AUTH) return;
+  if (tab) ntab = tab;
+  seenBefore = S.seen || 0;
+  openSheet(noticesHTML(), "notices");
+  if (isMgr()) {
+    const un = unreadNotices();
+    if (un.length) api("read", { ids: un.map(n => n.id) }).then(j => { setBoard(j); renderTeam(); }).catch(() => {});
+  } else if (isAdmin() && ntab === "a") { S.seen = Date.now(); savePrefs(); renderTeam(); }
+}
+const tgtName = t => (t === "all" ? "전 지점" : BID[t] || "");
+function noticesHTML() {
+  const list = [...((SH && SH.notices) || [])].sort((a, b) => (b.pin - a.pin) || b.rev - a.rev);
+  if (isMgr()) {
+    const rd = (SH.branches[myBid()] && SH.branches[myBid()].reads) || {};
+    return `<h3 class="dtt" id="dlg-t" style="margin-top:0">공지사항</h3>${list.length ? `<ul class="nl">${list.map(n => { const isNew = !(rd[n.id] >= n.rev); return `<li class="${isNew ? "new" : ""}"><h4>${n.pin ? '<i class="pinb">고정</i>' : ""}${isNew ? '<i class="newb">새 글</i>' : ""}${esc(n.title)}</h4><div class="meta">${when(n.rev)} · ${tgtName(n.target)}</div>${n.body ? `<p>${esc(n.body)}</p>` : ""}</li>`; }).join("")}</ul>` : '<p class="note">아직 공지가 없어요.</p>'}`;
+  }
+  const nc = newChecks().length;
+  let h = `<h3 class="dtt" id="dlg-t" style="margin-top:0">공지·알림</h3><div class="tabs"><button type="button" data-ta="tab" data-v="n" aria-pressed="${ntab === "n"}">공지 ${list.length}</button><button type="button" data-ta="tab" data-v="a" aria-pressed="${ntab === "a"}">완료 체크 알림${nc ? ` <b class="bdg">${nc}</b>` : ""}</button></div>`;
+  if (ntab === "a") {
+    const acts = allChecks().slice(0, 40);
+    return h + (acts.length ? `<ul class="nl">${acts.map(x => `<li class="${x.c.at > seenBefore ? "new" : ""}"><h4>${x.c.at > seenBefore ? '<i class="newb">새</i>' : ""}✓ ${esc(BID[x.b])} · ${esc(x.k.t)}</h4><div class="meta">체크 ${when(x.c.at)} · 일정 ${fmtS(x.k.s)} · ${TYPEL[x.k.type] || "기타"}</div>${x.c.note ? `<p>${esc(x.c.note)}</p>` : ""}<div class="nact"><button type="button" class="btn" data-id="t${esc(x.k.id)}" data-go="1">일정 보기</button></div></li>`).join("")}</ul>` : '<p class="note">아직 점장 완료 체크가 없어요. 점장이 실행 일정에 완료를 누르면 여기에 쌓여요.</p>');
+  }
+  h += `<form class="fm nform" id="nf" data-id="" novalidate>
+<label>제목<input name="title" maxlength="100" autocomplete="off" placeholder="예: 1월 체험단 일정 확인 부탁드려요"></label>
+<label>내용<textarea name="body" rows="4" maxlength="3000" placeholder="점장님들께 전할 내용"></textarea></label>
+<div class="two"><label>대상<select name="target"><option value="all">전 지점</option>${BIDS.map(b => `<option value="${b}">${BID[b]}</option>`).join("")}</select></label><label class="ck1"><input type="checkbox" name="pin"> 맨 위에 고정</label></div>
+<label class="ck1" id="nrenot" hidden><input type="checkbox" name="renotify"> 고친 내용을 새 공지로 다시 알리기</label>
+<p class="ferr" id="nferr" role="alert"></p>
+<div class="fa"><button type="button" class="btn" data-ta="ncancel" id="ncancel" hidden>수정 취소</button><span></span><button class="btn pri" type="submit" id="nsub">공지 올리기</button></div>
+</form>`;
+  h += list.length ? `<ul class="nl">${list.map(n => {
+    const tg = n.target === "all" ? BIDS : [n.target];
+    const rd = tg.filter(b => SH.branches[b] && SH.branches[b].reads && SH.branches[b].reads[n.id] >= n.rev);
+    const un = tg.filter(b => !rd.includes(b));
+    return `<li><h4>${n.pin ? '<i class="pinb">고정</i>' : ""}${esc(n.title)}</h4><div class="meta">${when(n.rev)} · ${tgtName(n.target)} · 읽음 ${rd.length}/${tg.length}</div>${n.body ? `<p>${esc(n.body)}</p>` : ""}<p class="rd">${rd.length ? `읽음: ${rd.map(b => bk(BID[b])).join("·")}` : ""}${rd.length && un.length ? " / " : ""}${un.length ? `안 읽음: ${un.map(b => bk(BID[b])).join("·")}` : ""}</p><div class="nact"><button type="button" class="btn" data-ta="nedit" data-nid="${esc(n.id)}">수정</button><button type="button" class="btn danger" data-ta="ndel" data-nid="${esc(n.id)}">삭제</button></div></li>`;
+  }).join("")}</ul>` : '<p class="note">아직 올린 공지가 없어요.</p>';
+  return h;
+}
+function acctHTML() {
+  if (!AUTH) return `<h3 class="dtt" id="dlg-t" style="margin-top:0">로그인</h3>
+<p class="note" style="margin:0 0 12px">관리자·점장 접속 코드를 넣어 주세요. 로그인하면 지점 실행 일정(체험단·릴스·샤오홍슈 등)과 공지를 볼 수 있어요. 코드 없이도 달력은 그대로 볼 수 있어요.</p>
+<form class="fm lg" id="lgf" novalidate><label>접속 코드<input name="code" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false"></label><p class="ferr" id="lgerr" role="alert"></p><button class="btn pri big" type="submit">로그인</button></form>`;
+  const top = `<h3 class="dtt" id="dlg-t" style="margin-top:0">${isAdmin() ? "관리자" : `${esc(AUTH.me.name)} 점장`}</h3>
+<p class="note" style="margin:0 0 10px">${isAdmin() ? "모든 권한: 실행 일정 등록·수정, 공지 작성, 지점 완료 현황 확인, 접속 코드 관리." : "우리 지점 실행 일정 보기·완료 체크, 공지 확인을 할 수 있어요."} 이 기기에서 30일 동안 로그인이 유지돼요.</p>
+<div class="acts" style="margin-top:0"><button type="button" class="btn" data-ta="refresh">지금 새로고침</button><button type="button" class="btn danger" data-ta="logout">로그아웃</button></div>`;
+  if (!isAdmin()) return top;
+  return top + `<form class="fm cform" id="cf" novalidate><h4>접속 코드 바꾸기</h4>
+<div class="two"><label>대상<select name="who"><option value="admin">관리자</option>${BIDS.map(b => `<option value="${b}">${BID[b]} 점장</option>`).join("")}</select></label><label>새 코드<input name="code" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="영문·숫자 6자 이상"></label></div>
+<p class="note" style="margin:0">바꾸면 그 코드로 로그인한 기기는 로그아웃돼요. 관리자 코드는 8자 이상. 새 코드는 직접 전달해 주세요.</p>
+<p class="ferr" id="cferr" role="alert"></p><div class="fa"><span></span><button class="btn pri" type="submit">코드 바꾸기</button></div></form>`;
+}
+function openAcct() {
+  openSheet(acctHTML(), "acct");
+  if (!AUTH) setTimeout(() => { const i = $("sheetc").querySelector("input[name=code]"); if (i) i.focus(); }, 60);
+}
+async function saveNotice(f) {
+  const el = n => f.elements.namedItem(n), btn = $("nsub");
+  const notice = { id: f.dataset.id || undefined, title: el("title").value.trim(), body: el("body").value.trim(), target: el("target").value, pin: el("pin").checked, renotify: el("renotify").checked };
+  if (!notice.title) { $("nferr").textContent = "공지 제목을 적어 주세요."; el("title").focus(); return; }
+  btn.disabled = true;
+  try {
+    setBoard(await api("notice.save", { notice }));
+    render(); refreshSheet();
+    toast(notice.id ? "공지를 고쳤어요." : "공지를 올렸어요. 점장 화면에 바로 떠요.");
+  } catch (e) { $("nferr").textContent = e.message; btn.disabled = false; }
+}
+async function saveCode(f) {
+  const who = f.elements.namedItem("who").value, code = f.elements.namedItem("code").value.trim(), btn = f.querySelector("[type=submit]");
+  if (!code) { $("cferr").textContent = "새 코드를 적어 주세요."; return; }
+  btn.disabled = true;
+  try {
+    const j = await api("code.set", { who, code });
+    if (j.token) { AUTH.token = j.token; localStorage.setItem(AKEY, JSON.stringify(AUTH)); }
+    f.elements.namedItem("code").value = ""; $("cferr").textContent = "";
+    toast(`${who === "admin" ? "관리자" : BID[who] + " 점장"} 코드를 바꿨어요. 새 코드를 전달해 주세요.`);
+  } catch (e) { $("cferr").textContent = e.message; }
+  finally { btn.disabled = false; }
+}
+async function teamAct(a, el) {
+  if (a === "tab") { ntab = el.dataset.v; if (ntab === "a" && isAdmin()) { seenBefore = S.seen || 0; S.seen = Date.now(); savePrefs(); renderTeam(); } refreshSheet(); return; }
+  if (a === "logout") { logout(); return; }
+  if (a === "refresh") { el.disabled = true; if (await refreshBoard(true)) toast("최신 내용으로 바꿨어요."); el.disabled = false; return; }
+  if (a === "ncancel") { refreshSheet(); return; }
+  if (a === "nedit") {
+    const n = (SH.notices || []).find(x => x.id === el.dataset.nid), f = $("nf");
+    if (!n || !f) return;
+    f.dataset.id = n.id;
+    const v = k => f.elements.namedItem(k);
+    v("title").value = n.title; v("body").value = n.body || ""; v("target").value = n.target; v("pin").checked = !!n.pin; v("renotify").checked = false;
+    $("nrenot").hidden = false; $("ncancel").hidden = false; $("nsub").textContent = "고친 내용 저장";
+    $("sheetc").scrollTo({ top: 0, behavior: smooth() }); v("title").focus({ preventScroll: true });
+    return;
+  }
+  if (a === "ndel") {
+    const n = (SH.notices || []).find(x => x.id === el.dataset.nid);
+    if (!n || !window.confirm(`‘${n.title}’ 공지를 지울까요? 점장 화면에서도 사라져요.`)) return;
+    el.disabled = true;
+    try { setBoard(await api("notice.del", { id: n.id })); render(); refreshSheet(); toast("공지를 지웠어요."); } catch (e) { toast(e.message); el.disabled = false; }
+    return;
+  }
+  const e = EVM.get(st.sel);
+  if (!e || !e.task) return;
+  if (a === "tdone" || a === "tundo") {
+    el.disabled = true;
+    const note = a === "tdone" && $("tnote") ? $("tnote").value.trim() : "";
+    try {
+      setBoard(await api("check", { id: e.task.id, done: a === "tdone", note }));
+      render();
+      toast(a === "tdone" ? "완료 체크했어요. 관리자 화면에 바로 보여요." : "완료 체크를 취소했어요.");
+    } catch (err) { toast(err.message); el.disabled = false; }
+  } else if (a === "tedit") { if ($("sheet").open) $("sheet").close(); openForm(e); }
+}
+document.addEventListener("submit", ev => {
+  const f = ev.target;
+  if (f.id === "lgf") { ev.preventDefault(); doLogin(f.elements.namedItem("code").value.trim(), f.querySelector("[type=submit]")); }
+  else if (f.id === "nf") { ev.preventDefault(); saveNotice(f); }
+  else if (f.id === "cf") { ev.preventDefault(); saveCode(f); }
+});
 
 /* ---------- 내보내기·백업 ---------- */
 function download(text, name, type) {
@@ -581,10 +923,11 @@ addEventListener("storage", ev => { if (ev.key === KEY && ev.newValue) refreshFr
 /* ---------- 클릭 ---------- */
 document.addEventListener("click", ev => {
   if (!ev.target.closest(".srch")) $("res").hidden = true;
-  const t = ev.target.closest("[data-close],[data-cmd],[data-fc],[data-act],[data-add],[data-m],[data-g],[data-u],[data-ing],[data-id]");
+  const t = ev.target.closest("[data-close],[data-ta],[data-cmd],[data-fc],[data-act],[data-add],[data-m],[data-g],[data-u],[data-ing],[data-id]");
   if (!t) return;
   const ds = t.dataset;
   if (ds.close !== undefined) { closeDlg(t.closest("dialog")); return; }
+  if (ds.ta) { teamAct(ds.ta, t); return; }
   if (ds.cmd) { cmd(ds.cmd); return; }
   if (ds.fc) {
     const k = ds.fc;
@@ -648,7 +991,12 @@ $("dnext").addEventListener("click", () => go(st.m + 1));
 $("today").addEventListener("click", goToday);
 $("dtoday").addEventListener("click", goToday);
 $("add").addEventListener("click", () => openForm());
-$("dadd").addEventListener("click", () => openForm());
+$("dadd").addEventListener("click", () => (isMgr() ? openNotices("n") : openForm()));
+$("acct").addEventListener("click", openAcct);
+$("bell").addEventListener("click", () => openNotices(isAdmin() && newChecks().length ? "a" : "n"));
+$("nbar").addEventListener("click", () => openNotices(isAdmin() ? "a" : "n"));
+// 로그인 중이면 1분마다, 그리고 화면으로 돌아올 때 최신 공지·체크를 받아 옴
+setInterval(() => { if (AUTH && !document.hidden) refreshBoard(); }, 60000);
 $("dmon").addEventListener("click", () => $("cal").scrollIntoView({ behavior: smooth(), block: "start" }));
 for (const [id, v] of VBTN) $(id).addEventListener("click", () => { st.view = S.view = v; savePrefs(); render(); });
 $("menu").addEventListener("beforetoggle", ev => {
@@ -694,7 +1042,7 @@ wide.addEventListener("change", () => { if (sideDet() && $("sheet").open && shee
 const checkDay = () => { const t = localISO(); if (t !== TODAY) { TODAY = t; if (!typingMemo()) render(); } };
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) { flush(); return; }
-  refreshFromStore(); checkDay();
+  refreshFromStore(); checkDay(); refreshBoard();
 });
 setInterval(checkDay, 60000); // 켜 둔 채 자정을 넘기면 '오늘' 갱신
 if ("ResizeObserver" in window) new ResizeObserver(() => document.documentElement.style.setProperty("--barh", $("bar").offsetHeight + "px")).observe($("bar"));
@@ -716,6 +1064,7 @@ let openDet = false;
 }
 setHash(); render();
 if (openDet) showDetail();
+if (AUTH) refreshBoard();
 const cur = document.querySelector('.rib [aria-current="true"]');
 if (cur && st.m > 1) $("rib").scrollLeft = cur.offsetLeft - ($("rib").clientWidth - cur.offsetWidth) / 2;
 })();

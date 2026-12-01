@@ -1,0 +1,9 @@
+{
+  "name": "horno-calendar-api",
+  "private": true,
+  "type": "module",
+  "description": "오르노 마케팅 캘린더 2027 공유 API (Netlify Functions + Blobs)",
+  "dependencies": {
+    "@netlify/blobs": "^8.1.0"
+  }
+}
