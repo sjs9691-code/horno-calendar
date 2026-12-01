@@ -6,7 +6,8 @@ const DATA = window.DATA;
 if (!DATA) { $("body").innerHTML = '<p class="empty">데이터를 불러오지 못했어요. 새로고침해 주세요.</p>'; return; }
 
 /* ---------- 상수·도우미 ---------- */
-const CATS = [["hol","공휴일"],["iss","이슈&기념일"],["food","외식·푸드데이"],["evt","행사"],["fest","축제·한강"],["sea","절기·세시"],["inb","외국인 연휴"],["act","오르노 제안"],["menu","시즌 메뉴"],["etc","기타·운영"],["my","내 일정"]];
+const CATS = [["hol","공휴일"],["iss","이슈&기념일"],["food","외식·푸드데이"],["evt","행사"],["fest","축제·한강"],["sea","절기·세시"],["inb","외국인 연휴"],["act","오르노 제안"],["menu","시즌 메뉴"],["etc","운영·기타"],["my","내 일정"]];
+const VIEWS = ["grid", "list", "season", "year"], VBTN = [["vg", "grid"], ["vl", "list"], ["vs", "season"], ["vy", "year"]];
 const CN = Object.fromEntries(CATS), CO = Object.fromEntries(CATS.map((c, i) => [c[0], i]));
 const DOW = ["일","월","화","수","목","금","토"];
 const BR = ["마포본점","합정점","목동점","신용산점","서울역점","성수점","마곡점"];
@@ -29,6 +30,7 @@ const isDay = s => typeof s === "string" && /^2027-\d\d-\d\d$/.test(s);
 const validMy = u => u && typeof u.id === "string" && /^u[a-z0-9]+$/.test(u.id) && typeof u.t === "string" && u.t.trim() && isDay(u.s) && (!u.e || isDay(u.e));
 const wide = matchMedia("(min-width: 1000px)"), reduce = matchMedia("(prefers-reduced-motion: reduce)");
 const smooth = () => (reduce.matches ? "auto" : "smooth");
+const sideDet = () => wide.matches && st.view !== "year";
 let TODAY = localISO();
 const in27 = () => TODAY >= Y0 && TODAY <= Y1;
 
@@ -43,7 +45,7 @@ const S = (() => {
   if (fresh && Array.isArray(o.on)) on = [...new Set([...on, "menu", "my"])];
   return {
     v: 2, on,
-    view: ["grid", "list", "season"].includes(o.view) ? o.view : null,
+    view: VIEWS.includes(o.view) ? o.view : null,
     br: BR.includes(o.br) ? o.br : "",
     theme: ["auto", "light", "dark"].includes(o.theme) ? o.theme : "auto",
     ideas: typeof o.ideas === "boolean" ? o.ideas : null,
@@ -122,11 +124,11 @@ function bar() {
   $("dmon").textContent = `${st.m}월`;
   for (const id of ["prev", "dprev"]) $(id).disabled = st.m === 1;
   for (const id of ["next", "dnext"]) $(id).disabled = st.m === 12;
-  for (const [id, v] of [["vg", "grid"], ["vl", "list"], ["vs", "season"]]) $(id).setAttribute("aria-pressed", st.view === v);
-  const sv = st.view === "season";
-  $("fbar").hidden = sv; $("ifl").hidden = !sv; $("bnote").hidden = sv;
+  for (const [id, v] of VBTN) $(id).setAttribute("aria-pressed", st.view === v);
+  const sv = st.view === "season", yv = st.view === "year";
+  $("fbar").hidden = sv; $("flt").hidden = yv; document.querySelector(".wrap").classList.toggle("full", yv); $("ifl").hidden = !sv; $("bnote").hidden = sv || yv;
   $("br").value = S.br; $("brs").classList.toggle("on", !!S.br);
-  $("ptitle").textContent = `오르노 마케팅 캘린더 · 2027년 ${st.m}월${S.br ? ` · ${S.br}` : ""}`;
+  $("ptitle").textContent = yv ? `오르노 연간 계획표 2027${S.br ? ` · ${S.br}` : ""}` : `오르노 마케팅 캘린더 · 2027년 ${st.m}월${S.br ? ` · ${S.br}` : ""}`;
 }
 
 /* ---------- 렌더: 달력 ---------- */
@@ -195,6 +197,29 @@ function season() {
   return h + `</tbody></table></div>` + (rows0.length ? "" : '<p class="empty">조건에 맞는 재료가 없어요.</p>');
 }
 
+/* ---------- 렌더: 연간표 (본사 연간계획표 양식) ---------- */
+const YROWS = [
+  ["신메뉴·시즌 메뉴", e => e.c === "menu"],
+  ["마케팅", e => e.c === "act"],
+  ["운영·기타", e => e.c === "etc"],
+  ["내 일정", e => e.c === "my"],
+  ["비고 (연휴·큰 행사)", e => e.k && ["hol", "inb", "evt", "fest", "iss", "food"].includes(e.c)]
+];
+function yearView() {
+  const cm = in27() ? +TODAY.slice(5, 7) : 0;
+  let h = `<p class="leg">본사 연간계획표와 같은 틀이에요. 칸을 누르면 상세가 나오고, 내가 추가한 일정은 분류에 맞는 줄에 들어가요.${S.br ? ` 지금은 ${esc(S.br)}와 공통 일정만 보여요.` : ""}</p>`;
+  h += `<div class="scroll"><table class="yt"><thead><tr><th class="nm">구분</th>${[...Array(12)].map((_, i) => `<th class="${i + 1 === st.m ? "cur" : ""}${i + 1 === cm ? " now" : ""}">${i + 1}월</th>`).join("")}</tr></thead><tbody>`;
+  for (const [label, fn] of YROWS) {
+    const rows = EV.filter(e => fn(e) && rel(e) >= 0);
+    if (label === "내 일정" && !rows.length) continue;
+    h += `<tr><th class="nm">${label}</th>${[...Array(12)].map((_, i) => {
+      const its = rows.filter(e => +e.s.slice(5, 7) === i + 1).sort(sortEv);
+      return `<td class="${i + 1 === st.m ? "cur" : ""}">${its.map(e => `<button type="button" class="yi${S.done[e.id] ? " done" : ""}" data-id="${e.id}" aria-pressed="${st.sel === e.id}"><span class="d">${+e.s.slice(8)}일</span>${S.done[e.id] ? "✓ " : ""}${esc(e.t)}${e.est ? " (예상)" : ""}</button>`).join("")}</td>`;
+    }).join("")}</tr>`;
+  }
+  return h + `</tbody></table></div>`;
+}
+
 /* ---------- 렌더: 상세 ---------- */
 function gcal(e) {
   const p = new URLSearchParams({ action: "TEMPLATE", text: e.t, dates: `${e.s.replace(/-/g, "")}/${iso(add(dt(e.e), 1)).replace(/-/g, "")}`, details: [e.d, e.tip ? `오르노 활용: ${e.tip}` : ""].filter(Boolean).join("\n") });
@@ -257,7 +282,7 @@ function side() {
   const cand = IG.filter(x => x.p.includes(st.m) || startOf(x) === st.m).sort((p, q) => (q.used || 0) - (p.used || 0) || (q.p.includes(st.m) - p.p.includes(st.m)) || "fvs".indexOf(p.g) - "fvs".indexOf(q.g)).slice(0, 7);
   const li = a => `<ul>${a.map(x => `<li>${esc(x)}</li>`).join("")}</ul>`, ch = a => `<div class="chips">${a.map(x => `<span>${esc(x)}</span>`).join("")}</div>`;
   $("side").innerHTML =
-    (wide.matches ? `<section class="card det"><div class="dc">${detHTML()}</div></section>` : "") +
+    (sideDet() ? `<section class="card det"><div class="dc">${detHTML()}</div></section>` : "") +
     upHTML() +
     `<section class="card pt"><h3>${st.m}월 포인트</h3><p>${esc(mo.note)}</p></section>` +
     chkCard("r", "프로모션 아이디어", mo.promo, "menu-l") +
@@ -274,16 +299,16 @@ function ideas() {
 
 /* ---------- 렌더 묶음 ---------- */
 function renderBody() {
-  const sv = st.view === "season", prev = $("body").querySelector(".scroll");
-  const keep = prev && sv && renderBody.m === st.m ? prev.scrollLeft : null;
+  const sv = st.view === "season", wideTbl = sv || st.view === "year", prev = $("body").querySelector(".scroll");
+  const keep = prev && wideTbl && renderBody.v === st.view && renderBody.m === st.m ? prev.scrollLeft : null;
   if (sv) ifl();
-  $("body").innerHTML = sv ? season() : st.view === "grid" ? grid() : list();
-  if (sv) {
+  $("body").innerHTML = sv ? season() : st.view === "year" ? yearView() : st.view === "grid" ? grid() : list();
+  if (wideTbl) {
     const sc = $("body").querySelector(".scroll");
     if (sc && keep != null) sc.scrollLeft = keep;
     else if (sc && sc.scrollWidth > sc.clientWidth) { const th = sc.querySelector("thead th.cur"), nm = sc.querySelector("thead .nm"); if (th) sc.scrollLeft = Math.max(0, th.offsetLeft - nm.offsetWidth - th.offsetWidth * 1.5); }
   }
-  renderBody.m = st.m;
+  renderBody.m = st.m; renderBody.v = st.view;
 }
 function render() {
   rib(); flt(); bar(); renderBody(); side();
@@ -312,7 +337,7 @@ function pick(id, jump) {
   showDetail();
 }
 function showDetail() {
-  if (wide.matches) { $("side").scrollTo({ top: 0, behavior: smooth() }); return; }
+  if (sideDet()) { $("side").scrollTo({ top: 0, behavior: smooth() }); return; }
   openSheet(detHTML(), "det");
 }
 function goToday() {
@@ -342,7 +367,7 @@ function closeDlg(d) {
 }
 // 휴대폰에선 시트가 곧 선택 상태이므로, 닫으면 선택을 풀어 새로고침 때 다시 뜨지 않게
 function sheetClosed() {
-  if (sheetMode === "det" && !wide.matches) { st.sel = null; st.ing = null; setHash(); renderBody(); }
+  if (sheetMode === "det" && !sideDet()) { st.sel = null; st.ing = null; setHash(); renderBody(); }
   sheetMode = "";
 }
 for (const d of [$("sheet"), $("form")]) {
@@ -485,18 +510,24 @@ function cmd(c) {
     if (!items.length) { toast("켜 둔 분류에 일정이 없어요."); return; }
     download(ics(items, `오르노 2027${S.br ? " · " + S.br : ""}`), `오르노2027_캘린더${S.br ? "_" + S.br : ""}.ics`, "text/calendar;charset=utf-8");
     toast(`${items.length}개 일정을 .ics로 저장했어요. 구글·애플 캘린더에서 ‘가져오기’ 하세요.`);
-  } else if (c === "print") setTimeout(() => window.print(), 60);
+  } else if (c === "print" || c === "printYear") { printWant = c === "printYear" ? "year" : "grid"; setTimeout(() => window.print(), 60); }
   else if (c === "backup") backup();
   else if (c === "restore") $("file").click();
   else if (c === "keys") openSheet(KEYS_HTML, "keys");
 }
-let printView = null;
+// 인쇄: 메뉴에서 고른 형식, 아니면(Ctrl+P) 연간표 보기일 땐 연간표, 그 외엔 이번 달 달력
+let printView = null, printWant = null;
 addEventListener("beforeprint", () => {
-  if (st.view !== "grid") { printView = st.view; st.view = "grid"; bar(); renderBody(); }
+  const want = printWant || (st.view === "year" ? "year" : "grid");
+  if (st.view !== want) { printView = st.view; st.view = want; bar(); renderBody(); }
+  document.documentElement.classList.toggle("p-year", want === "year");
   const mo = DATA.months[st.m - 1], li = a => `<ul>${a.map(x => `<li>${esc(x)}</li>`).join("")}</ul>`;
-  $("printx").innerHTML = `<div><h3>${st.m}월 포인트</h3><p>${esc(mo.note)}</p></div><div><h3>프로모션 아이디어</h3>${li(mo.promo)}</div><div><h3>미리 준비하기</h3>${li(mo.prep)}</div>`;
+  $("printx").innerHTML = want === "year" ? "" : `<div><h3>${st.m}월 포인트</h3><p>${esc(mo.note)}</p></div><div><h3>프로모션 아이디어</h3>${li(mo.promo)}</div><div><h3>미리 준비하기</h3>${li(mo.prep)}</div>`;
 });
-addEventListener("afterprint", () => { if (printView) { st.view = printView; printView = null; bar(); renderBody(); } });
+addEventListener("afterprint", () => {
+  printWant = null; document.documentElement.classList.remove("p-year");
+  if (printView) { st.view = printView; printView = null; bar(); renderBody(); }
+});
 
 /* ---------- 메모·체크 즉시 반영 ---------- */
 const savePrefs = () => { syncIn(); persist(); };
@@ -619,7 +650,7 @@ $("dtoday").addEventListener("click", goToday);
 $("add").addEventListener("click", () => openForm());
 $("dadd").addEventListener("click", () => openForm());
 $("dmon").addEventListener("click", () => $("cal").scrollIntoView({ behavior: smooth(), block: "start" }));
-for (const [id, v] of [["vg", "grid"], ["vl", "list"], ["vs", "season"]]) $(id).addEventListener("click", () => { st.view = S.view = v; savePrefs(); render(); });
+for (const [id, v] of VBTN) $(id).addEventListener("click", () => { st.view = S.view = v; savePrefs(); render(); });
 $("menu").addEventListener("beforetoggle", ev => {
   if (ev.newState !== "open") return;
   const r = $("more").getBoundingClientRect(), m = $("menu");
@@ -647,7 +678,7 @@ document.addEventListener("keydown", ev => {
 
 // 휴대폰: 달력·목록을 좌우로 밀어 달 넘기기
 let sw = null;
-$("body").addEventListener("touchstart", ev => { sw = st.view === "season" || ev.touches.length > 1 ? null : [ev.touches[0].clientX, ev.touches[0].clientY, Date.now()]; }, { passive: true });
+$("body").addEventListener("touchstart", ev => { sw = st.view === "season" || st.view === "year" || ev.touches.length > 1 ? null : [ev.touches[0].clientX, ev.touches[0].clientY, Date.now()]; }, { passive: true });
 $("body").addEventListener("touchend", ev => {
   if (!sw) return;
   const t = ev.changedTouches[0], dx = t.clientX - sw[0], dy = t.clientY - sw[1], ms = Date.now() - sw[2]; sw = null;
@@ -659,7 +690,7 @@ addEventListener("hashchange", () => {
   if (/^m\d{1,2}$/.test(h)) { const m = +h.slice(1); if (m >= 1 && m <= 12 && m !== st.m) go(m); }
   else if (EVM.has(h) && h !== st.sel) pick(h, true);
 });
-wide.addEventListener("change", () => { if (wide.matches && $("sheet").open && sheetMode === "det") $("sheet").close(); render(); });
+wide.addEventListener("change", () => { if (sideDet() && $("sheet").open && sheetMode === "det") $("sheet").close(); render(); });
 const checkDay = () => { const t = localISO(); if (t !== TODAY) { TODAY = t; if (!typingMemo()) render(); } };
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) { flush(); return; }
@@ -675,6 +706,9 @@ idd.open = S.ideas ?? innerWidth >= 720;
 idd.addEventListener("toggle", () => { if (S.ideas !== idd.open) { S.ideas = idd.open; savePrefs(); } });
 let openDet = false;
 {
+  // 공유용 링크: ?view=year 로 열면 연간표부터 (본사 공유용)
+  const qv = new URLSearchParams(location.search).get("view");
+  if (VIEWS.includes(qv)) st.view = qv;
   const h = location.hash.slice(1);
   if (/^m\d{1,2}$/.test(h) && +h.slice(1) >= 1 && +h.slice(1) <= 12) st.m = +h.slice(1);
   else if (EVM.has(h)) { const e = EVM.get(h); st.m = +e.s.slice(5, 7); st.sel = h; openDet = true; }

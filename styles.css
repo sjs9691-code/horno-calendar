@@ -273,6 +273,24 @@ aside{display:grid;gap:12px;align-content:start;padding-top:10px}
 .gt td.s0 b,.gt td.p0 b{left:3px;border-radius:4px 0 0 4px}
 .gt td.s9 b,.gt td.p9 b{right:3px;border-radius:0 4px 4px 0}
 
+/* ---------- 연간표 ---------- */
+.wrap.full{grid-template-columns:minmax(0,1fr)}.wrap.full>aside{display:none}
+.yt{border-collapse:collapse;width:100%;min-width:1040px;table-layout:fixed;font-size:13px}
+.yt th,.yt td{border-bottom:1px solid var(--line);border-right:1px solid var(--line);vertical-align:top}
+.yt tr>*:last-child{border-right:0}
+.yt tbody tr:last-child>*{border-bottom:0}
+.yt thead th{background:var(--soft);font-size:13px;font-weight:500;color:var(--mut);text-align:center;padding:7px 0}
+.yt thead th.now{color:var(--red);font-weight:700}
+.yt thead th.cur{background:var(--ink);color:var(--bg)}
+.yt .nm{position:sticky;left:0;z-index:1;width:104px;background:var(--soft);text-align:left;padding:8px 10px;font-size:13px;font-weight:700;line-height:1.35}
+.yt td{padding:6px 4px 8px;height:64px}
+.yt td.cur{background:color-mix(in srgb,var(--ink) 4%,transparent)}
+.yi{display:block;width:100%;text-align:left;border:0;background:none;border-radius:4px;padding:3px 4px;font-size:12.5px;line-height:1.4;color:var(--ink)}
+.yi .d{color:var(--mut);margin-right:4px;font-variant-numeric:tabular-nums}
+.yi.done{color:var(--mut);text-decoration:line-through;text-decoration-thickness:1px}
+.yi[aria-pressed=true]{background:var(--soft);box-shadow:inset 0 0 0 1px var(--ink)}
+@media(hover:hover) and (pointer:fine){.yi:hover{background:var(--soft)}}
+
 /* ---------- 더보기 메뉴 ---------- */
 .menu{position:fixed;inset:auto;margin:0;padding:6px;min-width:250px;max-width:300px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);box-shadow:0 4px 12px rgba(0,0,0,.12);transform-origin:top right;transition:opacity .15s var(--ease-out),transform .15s var(--ease-out)}
 @starting-style{.menu:popover-open{opacity:0;transform:scale(.97)}}
@@ -395,4 +413,13 @@ footer a{color:inherit}
   .printx h3{margin:0 0 3px;font-size:11px}
   .printx p,.printx ul{margin:0}
   .printx ul{padding-left:14px}
+  .scroll{overflow:visible;border:0}
+  .p-year .leg,.p-year .printx{display:none!important}
+  .yt{min-width:0;font-size:10px}
+  .yt th,.yt td{border:1px solid #bbb!important}
+  .yt thead th{padding:4px 0;font-size:10.5px}
+  .yt thead th.cur,.yt td.cur{background:none;color:inherit}
+  .yt .nm{width:70px;padding:4px;font-size:10px}
+  .yt td{height:auto;padding:2px}
+  .yi{font-size:9.5px;padding:1px 2px;line-height:1.35}
 }
