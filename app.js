@@ -78,8 +78,12 @@ function syncIn() {
 
 /* ---------- 로그인·공유 데이터 (서버) ---------- */
 const AKEY = "horno27.auth", BKEY = "horno27.board";
+// 열린 관리자 모드: 로그인 없이 모두 관리자 (서버 config.open=true와 함께 켬). 다시 잠그려면 false로.
+const OPEN_ADMIN = true;
 const readJSON = k => { try { return JSON.parse(localStorage.getItem(k) || "null"); } catch (_) { return null; } };
-let AUTH = (a => (a && typeof a.token === "string" && a.me && (a.me.role === "admin" || a.me.role === "manager") ? a : null))(readJSON(AKEY));
+if (OPEN_ADMIN) { try { localStorage.removeItem(AKEY); } catch (_) {} }
+let AUTH = OPEN_ADMIN ? { token: "", me: { role: "admin", branch: null, name: "관리자", open: true } }
+  : (a => (a && typeof a.token === "string" && a.me && (a.me.role === "admin" || a.me.role === "manager") ? a : null))(readJSON(AKEY));
 let SH = AUTH ? readJSON(BKEY) : null; // 마지막으로 받은 보드 (오프라인에서도 보이게)
 const isAdmin = () => !!AUTH && AUTH.me.role === "admin", isMgr = () => !!AUTH && AUTH.me.role === "manager";
 const myBid = () => (isMgr() ? AUTH.me.branch : null);
@@ -296,7 +300,7 @@ ${k.d ? `<p class="pre">${esc(k.d)}</p>` : ""}`;
       ? `<p class="okline">✓ 완료 체크함 · ${when(c.at)}</p>${c.note ? `<p class="pre">${esc(c.note)}</p>` : ""}<button type="button" class="btn" data-ta="tundo">완료 취소</button>`
       : `<label class="mlab" for="tnote">메모 (선택)</label><textarea id="tnote" rows="2" maxlength="300" placeholder="예: 블로거 3명 방문, 촬영 2시간"></textarea><button type="button" class="btn pri big" data-ta="tdone">완료 체크</button><p class="note" style="margin:0">체크하면 관리자 화면에 바로 보여요.</p>`}</div>`;
   } else if (isAdmin()) {
-    h += `<div class="tchk"><h4>지점 확인 ${s.n}/${s.total}</h4><ul class="bst">${tBids(k).map(b => { const c = tChk(k, b); return `<li class="${c ? "y" : ""}"><b>${BID[b]}</b><span>${c ? `✓ ${when(c.at)}${c.note ? ` · ${esc(c.note)}` : ""}` : "아직 체크 전"}</span></li>`; }).join("")}</ul></div>
+    h += `<div class="tchk"><h4>지점 확인 ${s.n}/${s.total}</h4>${OPEN_ADMIN ? `<label class="mlab" for="tnote">완료 메모 (선택)</label><textarea id="tnote" rows="2" maxlength="300" placeholder="예: 블로거 3명 방문 완료, 사진 40장"></textarea>` : ""}<ul class="bst${OPEN_ADMIN ? " act" : ""}">${tBids(k).map(b => { const c = tChk(k, b); return `<li class="${c ? "y" : ""}"><b>${BID[b]}</b><span>${c ? `✓ ${when(c.at)}${c.note ? ` · ${esc(c.note)}` : ""}` : "아직 체크 전"}</span>${OPEN_ADMIN ? `<button type="button" class="btn sm${c ? "" : " pri"}" data-ta="achk" data-b="${b}">${c ? "취소" : "완료"}</button>` : ""}</li>`; }).join("")}</ul></div>
 <div class="acts">${k.src === "sheet" ? '<p class="note" style="margin:0 0 6px;width:100%">구글 시트에서 등록한 일정이에요. 고치거나 지우려면 시트에서 하면 5분 안에 반영돼요.</p>' : '<button type="button" class="btn" data-ta="tedit">수정·삭제</button>'}<button type="button" class="btn" data-act="copy">링크 복사</button></div>`;
   }
   return h;
@@ -575,11 +579,11 @@ function api(a, payload) {
 async function send(a, payload) {
   let r;
   try {
-    r = await fetch(API, { method: "POST", headers: { "content-type": "application/json", ...(AUTH ? { authorization: "Bearer " + AUTH.token } : {}) }, body: JSON.stringify({ a, ...(payload || {}) }) });
+    r = await fetch(API, { method: "POST", headers: { "content-type": "application/json", ...(AUTH && AUTH.token ? { authorization: "Bearer " + AUTH.token } : {}) }, body: JSON.stringify({ a, ...(payload || {}) }) });
   } catch (_) { throw new Error("인터넷 연결을 확인해 주세요."); }
   let j = null;
   try { j = await r.json(); } catch (_) {}
-  if (r.status === 401 && a !== "login") { logout(true); throw new Error((j && j.error) || "다시 로그인해 주세요."); }
+  if (r.status === 401 && a !== "login") { if (OPEN_ADMIN) throw new Error("서버가 잠금 모드예요. 관리자에게 문의해 주세요."); logout(true); throw new Error((j && j.error) || "다시 로그인해 주세요."); }
   if (!r.ok) throw new Error((j && j.error) || "서버 연결이 안 돼요. 잠시 후 다시 해 주세요.");
   return j;
 }
@@ -587,7 +591,7 @@ function setBoard(j) {
   if (!j || !Array.isArray(j.tasks)) return;
   if (SH && typeof SH.at === "number" && typeof j.at === "number" && j.at < SH.at) return; // 더 오래된 응답은 버림
   SH = { tasks: j.tasks, notices: Array.isArray(j.notices) ? j.notices : [], branches: obj(j.branches), at: j.at };
-  if (j.me && AUTH) { AUTH.me = j.me; try { localStorage.setItem(AKEY, JSON.stringify(AUTH)); } catch (_) {} }
+  if (j.me && AUTH && !OPEN_ADMIN) { AUTH.me = j.me; try { localStorage.setItem(AKEY, JSON.stringify(AUTH)); } catch (_) {} }
   try { localStorage.setItem(BKEY, JSON.stringify(SH)); } catch (_) {}
   build();
   if (st.sel && !EVM.has(st.sel)) st.sel = null;
@@ -660,7 +664,7 @@ const newChecks = () => (isAdmin() ? allChecks().filter(x => x.c.at > (S.seen ||
 function renderTeam() {
   const on = !!AUTH;
   $("acct").textContent = !on ? "로그인" : isAdmin() ? "관리자" : `${AUTH.me.name} 점장`;
-  $("acct").classList.toggle("on", on);
+  $("acct").classList.toggle("on", on); $("acct").hidden = OPEN_ADMIN;
   $("bell").hidden = !on;
   const un = isMgr() ? unreadNotices() : newChecks();
   $("bdg").hidden = !un.length; $("bdg").textContent = un.length;
@@ -713,7 +717,7 @@ function noticesHTML() {
     const tg = n.target === "all" ? BIDS : [n.target];
     const rd = tg.filter(b => SH.branches[b] && SH.branches[b].reads && SH.branches[b].reads[n.id] >= n.rev);
     const un = tg.filter(b => !rd.includes(b));
-    return `<li><h4>${n.pin ? '<i class="pinb">고정</i>' : ""}${esc(n.title)}</h4><div class="meta">${when(n.rev)} · ${tgtName(n.target)} · 읽음 ${rd.length}/${tg.length}</div>${n.body ? `<p>${esc(n.body)}</p>` : ""}<p class="rd">${rd.length ? `읽음: ${rd.map(b => bk(BID[b])).join("·")}` : ""}${rd.length && un.length ? " / " : ""}${un.length ? `안 읽음: ${un.map(b => bk(BID[b])).join("·")}` : ""}</p><div class="nact"><button type="button" class="btn" data-ta="nedit" data-nid="${esc(n.id)}">수정</button><button type="button" class="btn danger" data-ta="ndel" data-nid="${esc(n.id)}">삭제</button></div></li>`;
+    return `<li><h4>${n.pin ? '<i class="pinb">고정</i>' : ""}${esc(n.title)}</h4><div class="meta">${when(n.rev)} · ${tgtName(n.target)}${OPEN_ADMIN ? "" : ` · 읽음 ${rd.length}/${tg.length}`}</div>${n.body ? `<p>${esc(n.body)}</p>` : ""}<p class="rd"${OPEN_ADMIN ? " hidden" : ""}>${rd.length ? `읽음: ${rd.map(b => bk(BID[b])).join("·")}` : ""}${rd.length && un.length ? " / " : ""}${un.length ? `안 읽음: ${un.map(b => bk(BID[b])).join("·")}` : ""}</p><div class="nact"><button type="button" class="btn" data-ta="nedit" data-nid="${esc(n.id)}">수정</button><button type="button" class="btn danger" data-ta="ndel" data-nid="${esc(n.id)}">삭제</button></div></li>`;
   }).join("")}</ul>` : '<p class="note">아직 올린 공지가 없어요.</p>';
   return h;
 }
@@ -788,6 +792,13 @@ async function teamAct(a, el) {
   }
   const e = EVM.get(st.sel);
   if (!e || !e.task) return;
+  if (a === "achk") { // 열린 관리자 모드: 지점별 완료 표시
+    const b = el.dataset.b, done = !tChk(e.task, b), note = done && $("tnote") ? $("tnote").value.trim() : "";
+    el.disabled = true;
+    try { setBoard(await api("check", { id: e.task.id, branch: b, done, note })); S.seen = Date.now(); savePrefs(); render(); toast(done ? `${BID[b]} 완료로 표시했어요. 구글 시트 상태 칸에도 반영돼요.` : `${BID[b]} 완료를 취소했어요.`); }
+    catch (err) { toast(err.message); el.disabled = false; }
+    return;
+  }
   if (a === "tdone" || a === "tundo") {
     el.disabled = true;
     const note = a === "tdone" && $("tnote") ? $("tnote").value.trim() : "";

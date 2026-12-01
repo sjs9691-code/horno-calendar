@@ -240,9 +240,12 @@ export default async (req, ctx) => {
     if (!body || typeof body !== "object") fail(400, "요청 형식이 잘못됐어요.");
     if (body.a === "login") return reply(req, 200, await login(req, ctx, s, cfg, body));
     if (body.a === "sheet.sync") return reply(req, 200, await sheetSync(s, cfg, body));
-    const me = verify(cfg, (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, ""));
+    let me = verify(cfg, (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, ""));
+    // 열린 모드(config.open=true): 로그인 없이 관리자 권한. 접속 코드·연동 키 변경만은 막는다.
+    if (!me && cfg.open === true) me = { role: "admin", branch: null, name: "관리자", open: true };
     if (!me) fail(401, "로그인이 만료됐어요. 다시 로그인해 주세요.");
     const admin = () => { if (me.role !== "admin") fail(403, "관리자만 할 수 있어요."); };
+    const locked = () => { if (me.open) fail(403, "열린 모드에서는 바꿀 수 없어요."); };
     switch (body.a) {
       case "board": return reply(req, 200, await board(s, me));
       case "task.save": { admin(); const id = await saveTask(s, body); return reply(req, 200, await board(s, me, { id })); }
@@ -251,8 +254,8 @@ export default async (req, ctx) => {
       case "notice.save": admin(); await saveNotice(s, body); return reply(req, 200, await board(s, me));
       case "notice.del": admin(); await delNotice(s, body); return reply(req, 200, await board(s, me));
       case "read": await markRead(s, me, body); return reply(req, 200, await board(s, me));
-      case "code.set": { admin(); const token = await setCode(s, cfg, body); return reply(req, 200, { ok: true, token }); }
-      case "sync.key": admin(); return reply(req, 200, { ok: true, key: await newSyncKey(s, cfg) });
+      case "code.set": { admin(); locked(); const token = await setCode(s, cfg, body); return reply(req, 200, { ok: true, token }); }
+      case "sync.key": admin(); locked(); return reply(req, 200, { ok: true, key: await newSyncKey(s, cfg) });
       default: fail(400, "알 수 없는 요청이에요.");
     }
   } catch (e) {
