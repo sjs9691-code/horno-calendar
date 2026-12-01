@@ -16,7 +16,7 @@ const BRX = Object.fromEntries(BR.map(b => [b, new RegExp(bk(b) + (b === "성수
 // 공유(서버) 데이터: 지점 id, 실행 일정 유형, API 주소
 const BID = { mapo: "마포본점", hapjeong: "합정점", mokdong: "목동점", sinyongsan: "신용산점", seoulstation: "서울역점", seongsu: "성수점", magok: "마곡점" };
 const BIDS = Object.keys(BID), BNID = Object.fromEntries(BIDS.map(k => [BID[k], k]));
-const TYPEL = { review: "체험단 방문", reels: "릴스 촬영", xhs: "샤오홍슈 방문", shoot: "사진 촬영", promo: "프로모션", etc: "기타" };
+const TYPEL = { review: "체험단 방문", reels: "릴스 촬영", xhs: "샤오홍슈 방문", influencer: "인플루언서 방문", shoot: "사진 촬영", promo: "프로모션", etc: "기타" };
 const API = "https://horno-calendar-api.netlify.app/api";
 const GN = { f: "과일", v: "채소·허브", s: "해산물" }, USES = ["피자","빠에야","파스타","샐러드","사이드","디저트","음료"];
 const Y0 = "2027-01-01", Y1 = "2027-12-31";
@@ -284,10 +284,11 @@ ${g.note ? `<p style="margin-top:10px">${esc(g.note)}</p>` : ""}
 }
 function taskDet(e) {
   const k = e.task, dd = dday(e), s = tStat(k);
-  let h = `<div class="dh"><span class="pill c-task">실행 일정</span><span class="pill tty">${TYPEL[k.type] || "기타"}</span><span class="dd ${dd.c}">${dd.t}</span></div>
+  let h = `<div class="dh"><span class="pill c-task">실행 일정</span><span class="pill tty">${TYPEL[k.type] || "기타"}</span>${k.src === "sheet" ? '<span class="pill gs">구글 시트</span>' : ""}<span class="dd ${dd.c}">${dd.t}</span></div>
 <h3 class="dtt" id="dlg-t">${esc(k.t)}</h3>
 <time datetime="${e.s}">2027년 ${fmt(e.s)}${e.e !== e.s ? ` ~ ${fmt(e.e)}` : ""}</time>
 <p class="near"><b>지점</b>${esc(e.near)}</p>
+${k.cr || k.pp || k.tm ? `<dl class="tinfo">${k.cr ? `<dt>크리에이터</dt><dd>${esc(k.cr)}</dd>` : ""}${k.pp ? `<dt>인원</dt><dd>${esc(k.pp)}</dd>` : ""}${k.tm ? `<dt>시간</dt><dd>${esc(k.tm)}</dd>` : ""}</dl>` : ""}
 ${k.d ? `<p class="pre">${esc(k.d)}</p>` : ""}`;
   if (isMgr()) {
     const c = tChk(k, myBid());
@@ -296,7 +297,7 @@ ${k.d ? `<p class="pre">${esc(k.d)}</p>` : ""}`;
       : `<label class="mlab" for="tnote">메모 (선택)</label><textarea id="tnote" rows="2" maxlength="300" placeholder="예: 블로거 3명 방문, 촬영 2시간"></textarea><button type="button" class="btn pri big" data-ta="tdone">완료 체크</button><p class="note" style="margin:0">체크하면 관리자 화면에 바로 보여요.</p>`}</div>`;
   } else if (isAdmin()) {
     h += `<div class="tchk"><h4>지점 확인 ${s.n}/${s.total}</h4><ul class="bst">${tBids(k).map(b => { const c = tChk(k, b); return `<li class="${c ? "y" : ""}"><b>${BID[b]}</b><span>${c ? `✓ ${when(c.at)}${c.note ? ` · ${esc(c.note)}` : ""}` : "아직 체크 전"}</span></li>`; }).join("")}</ul></div>
-<div class="acts"><button type="button" class="btn" data-ta="tedit">수정·삭제</button><button type="button" class="btn" data-act="copy">링크 복사</button></div>`;
+<div class="acts">${k.src === "sheet" ? '<p class="note" style="margin:0 0 6px;width:100%">구글 시트에서 등록한 일정이에요. 고치거나 지우려면 시트에서 하면 5분 안에 반영돼요.</p>' : '<button type="button" class="btn" data-ta="tedit">수정·삭제</button>'}<button type="button" class="btn" data-act="copy">링크 복사</button></div>`;
   }
   return h;
 }
@@ -727,7 +728,8 @@ function acctHTML() {
   return top + `<form class="fm cform" id="cf" novalidate><h4>접속 코드 바꾸기</h4>
 <div class="two"><label>대상<select name="who"><option value="admin">관리자</option>${BIDS.map(b => `<option value="${b}">${BID[b]} 점장</option>`).join("")}</select></label><label>새 코드<input name="code" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="영문·숫자 6자 이상"></label></div>
 <p class="note" style="margin:0">바꾸면 그 코드로 로그인한 기기는 로그아웃돼요. 관리자 코드는 8자 이상. 새 코드는 직접 전달해 주세요.</p>
-<p class="ferr" id="cferr" role="alert"></p><div class="fa"><span></span><button class="btn pri" type="submit">코드 바꾸기</button></div></form>`;
+<p class="ferr" id="cferr" role="alert"></p><div class="fa"><span></span><button class="btn pri" type="submit">코드 바꾸기</button></div></form>
+<div class="cform"><h4>구글 시트 연동 키</h4><p class="note" style="margin:4px 0 8px">시트 코드(Apps Script)에 넣는 키예요. 새로 만들면 이전 키는 바로 막히니, 시트 코드의 SYNC_KEY도 바꿔 주세요.</p><button type="button" class="btn" data-ta="synckey">새 연동 키 만들기</button><p class="pre" id="skout" style="margin:8px 0 0;font-weight:700"></p></div>`;
 }
 function openAcct() {
   openSheet(acctHTML(), "acct");
@@ -760,6 +762,12 @@ async function teamAct(a, el) {
   if (a === "tab") { ntab = el.dataset.v; if (ntab === "a" && isAdmin()) { seenBefore = S.seen || 0; S.seen = Date.now(); savePrefs(); renderTeam(); } refreshSheet(); return; }
   if (a === "logout") { logout(); return; }
   if (a === "refresh") { el.disabled = true; if (await refreshBoard(true)) toast("최신 내용으로 바꿨어요."); el.disabled = false; return; }
+  if (a === "synckey") {
+    if (!window.confirm("새 연동 키를 만들까요? 지금 시트에 넣어 둔 키는 바로 막혀요.")) return;
+    el.disabled = true;
+    try { const j = await api("sync.key"); $("skout").textContent = "새 키: " + j.key + "\n시트의 Apps Script에서 SYNC_KEY를 이 값으로 바꿔 주세요."; } catch (e) { toast(e.message); } finally { el.disabled = false; }
+    return;
+  }
   if (a === "ncancel") { refreshSheet(); return; }
   if (a === "nedit") {
     const n = (SH.notices || []).find(x => x.id === el.dataset.nid), f = $("nf");

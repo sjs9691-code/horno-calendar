@@ -349,6 +349,8 @@ kbd{display:inline-block;min-width:24px;padding:1px 6px;border:1px solid var(--l
 .nbar em{flex:none;font-style:normal;font-weight:500;opacity:.8}
 .pill.tty{background:var(--soft);color:var(--ink);border:1px solid var(--line)}
 .pre{white-space:pre-wrap}
+.pill.gs{background:#e6f4ea;color:#137333;border:1px solid #b7dfc2}
+.tinfo{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0 0 10px;font-size:14.5px}.tinfo dt{color:var(--mut)}.tinfo dd{margin:0}
 .tchk{border-top:1px solid var(--line);margin-top:12px;padding-top:12px;display:grid;gap:8px}
 .tchk h4{margin:0;font-size:14px}
 .tchk textarea{width:100%;min-height:60px;resize:vertical;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:16px;line-height:1.5;background:var(--bg)}

@@ -8,7 +8,8 @@ export const config = { path: "/api" };
 
 const BR = { mapo: "마포본점", hapjeong: "합정점", mokdong: "목동점", sinyongsan: "신용산점", seoulstation: "서울역점", seongsu: "성수점", magok: "마곡점" };
 const BIDS = Object.keys(BR);
-const TYPES = ["reels", "review", "xhs", "shoot", "promo", "etc"];
+const TYPES = ["reels", "review", "xhs", "influencer", "shoot", "promo", "etc"];
+const TL = { reels: "릴스 촬영", review: "체험단 방문", xhs: "샤오홍슈 방문", influencer: "인플루언서 방문", shoot: "사진 촬영", promo: "프로모션", etc: "기타" };
 const ORIGINS = new Set(["https://sjs9691-code.github.io"]);
 const DAY = /^2027-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const TOKEN_DAYS = 30, MAX_FAIL = 20, LOCK_MS = 15 * 60e3;
@@ -119,6 +120,7 @@ async function saveTask(s, body) {
   const tasks = (await s.get("tasks", { type: "json" })) || [];
   const prev = body.task && body.task.id ? tasks.find(x => x.id === body.task.id) : null;
   if (body.task && body.task.id && !prev) fail(404, "이미 지워진 일정이에요.");
+  if (prev && prev.src === "sheet") fail(400, "구글 시트에서 온 일정이에요. 시트에서 고쳐 주세요.");
   const t = cleanTask(body.task || {}, prev);
   if (prev) tasks[tasks.indexOf(prev)] = t; else { if (tasks.length >= 3000) fail(400, "일정이 너무 많아요."); tasks.push(t); }
   await s.setJSON("tasks", tasks);
@@ -126,6 +128,8 @@ async function saveTask(s, body) {
 }
 async function delTask(s, body) {
   const tasks = (await s.get("tasks", { type: "json" })) || [];
+  const t = tasks.find(x => x.id === body.id);
+  if (t && t.src === "sheet") fail(400, "구글 시트에서 온 일정이에요. 시트에서 그 행을 지워 주세요.");
   await s.setJSON("tasks", tasks.filter(x => x.id !== body.id));
   // 지점 완료 기록에서도 지운다
   await Promise.all(BIDS.map(async b => { const c = await getChecks(s, b); if (c[body.id]) { delete c[body.id]; await s.setJSON("chk/" + b, c); } }));
@@ -177,6 +181,53 @@ async function setCode(s, cfg, body) {
   return who === "admin" ? sign(cfg, "admin") : null;
 }
 
+/* ---------- 구글 시트 연동 ----------
+   시트의 Apps Script가 5분마다(그리고 고칠 때마다) 전체 행을 보낸다. 연동 키로만 받는다.
+   시트에서 온 일정(src: "sheet")은 시트가 원본: 시트에 없는 행은 지우고, 앱에서는 고치지 못하게 한다.
+   응답으로 행마다 지점 완료 체크를 돌려줘서 시트의 '상태' 칸에 적게 한다. */
+async function sheetSync(s, cfg, body) {
+  const key = clean(body.key, 128);
+  if (!cfg.syncHash || !key || !same(cfg.syncHash, hmac(cfg.secret, "sync:" + key).toString("hex"))) fail(401, "연동 키가 맞지 않아요. 관리자 화면에서 새 키를 받아 시트 코드에 넣어 주세요.");
+  if (!Array.isArray(body.rows)) fail(400, "rows가 없어요.");
+  const rows = body.rows.slice(0, 2000);
+  const tasks = (await s.get("tasks", { type: "json" })) || [];
+  const keep = tasks.filter(t => t.src !== "sheet");
+  const prev = new Map(tasks.filter(t => t.src === "sheet").map(t => [t.id, t]));
+  const status = {}, out = [], seen = new Set();
+  for (const r of rows) {
+    const rid = String((r && r.id) || "");
+    if (!/^[A-Za-z0-9_-]{6,40}$/.test(rid) || seen.has(rid)) continue;
+    seen.add(rid);
+    const id = "g" + rid;
+    try {
+      const creator = clean(r.creator, 60), type = TYPES.includes(r.type) ? r.type : "etc";
+      if (r.branch !== "all" && !BIDS.includes(r.branch)) fail(400, "지점을 확인해 주세요.");
+      const name = r.branch === "all" ? "전 지점" : BR[r.branch];
+      const t = cleanTask({ s: r.s, e: r.e, t: `${name} ${TL[type]}${creator ? " · " + creator : ""}`, type, branch: r.branch, d: clean(r.note, 800) }, prev.get(id) || { id, at: Date.now() });
+      Object.assign(t, { src: "sheet", cr: creator, pp: clean(r.people, 20), tm: clean(r.time, 20) });
+      out.push(t); status[rid] = { ok: true };
+    } catch (e) { status[rid] = { error: e instanceof HttpError ? e.message : "내용을 확인해 주세요." }; }
+  }
+  if (!out.length && prev.size && body.allowEmpty !== true) fail(409, "보낼 행이 하나도 없어요. 시트를 일부러 비운 게 아니라면 시트를 확인해 주세요.");
+  if (keep.length + out.length > 3000) fail(400, "일정이 너무 많아요.");
+  await s.setJSON("tasks", [...keep, ...out]);
+  const gone = [...prev.keys()].filter(id => !out.some(t => t.id === id));
+  const chks = Object.fromEntries(await Promise.all(BIDS.map(async b => [b, await getChecks(s, b)])));
+  if (gone.length) await Promise.all(BIDS.map(async b => { let ch = false; for (const id of gone) if (chks[b][id]) { delete chks[b][id]; ch = true; } if (ch) await s.setJSON("chk/" + b, chks[b]); }));
+  for (const t of out) {
+    const bs = t.branch === "all" ? BIDS : [t.branch];
+    Object.assign(status[t.id.slice(1)], { total: bs.length, done: bs.filter(b => chks[b][t.id]).map(b => ({ b: BR[b], at: chks[b][t.id].at, note: chks[b][t.id].note || "" })) });
+  }
+  return { ok: true, count: out.length, removed: gone.length, status };
+}
+async function newSyncKey(s, cfg) {
+  const ALPHA = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789", buf = randomBytes(32);
+  const key = Array.from(buf, x => ALPHA[x % ALPHA.length]).join("");
+  cfg.syncHash = hmac(cfg.secret, "sync:" + key).toString("hex");
+  await s.setJSON("config", cfg);
+  return key;
+}
+
 export default async (req, ctx) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: headers(req) });
   if (req.method !== "POST") return reply(req, 405, { error: "POST만 받아요." });
@@ -188,6 +239,7 @@ export default async (req, ctx) => {
     try { body = await req.json(); } catch { fail(400, "요청 형식이 잘못됐어요."); }
     if (!body || typeof body !== "object") fail(400, "요청 형식이 잘못됐어요.");
     if (body.a === "login") return reply(req, 200, await login(req, ctx, s, cfg, body));
+    if (body.a === "sheet.sync") return reply(req, 200, await sheetSync(s, cfg, body));
     const me = verify(cfg, (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, ""));
     if (!me) fail(401, "로그인이 만료됐어요. 다시 로그인해 주세요.");
     const admin = () => { if (me.role !== "admin") fail(403, "관리자만 할 수 있어요."); };
@@ -200,6 +252,7 @@ export default async (req, ctx) => {
       case "notice.del": admin(); await delNotice(s, body); return reply(req, 200, await board(s, me));
       case "read": await markRead(s, me, body); return reply(req, 200, await board(s, me));
       case "code.set": { admin(); const token = await setCode(s, cfg, body); return reply(req, 200, { ok: true, token }); }
+      case "sync.key": admin(); return reply(req, 200, { ok: true, key: await newSyncKey(s, cfg) });
       default: fail(400, "알 수 없는 요청이에요.");
     }
   } catch (e) {
