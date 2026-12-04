@@ -80,6 +80,10 @@
     if (!noLoad) load(name);
   }
   $("tabs").addEventListener("click", function (ev) { var b = ev.target.closest("[role=tab]"); if (b) setTab(b.dataset.tab); });
+  window.addEventListener("hashchange", function () {
+    var h = location.hash.slice(1);
+    if (A && h !== tab && ["today", "month", "issues", "staff", "devices"].indexOf(h) >= 0) setTab(h);
+  });
   function load(name) {
     var f = { today: loadToday, month: loadMonth, issues: loadIssues, staff: loadStaff, devices: loadDevices }[name];
     return f ? f().catch(oops) : Promise.resolve();

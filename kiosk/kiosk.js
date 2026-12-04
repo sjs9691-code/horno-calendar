@@ -274,7 +274,9 @@
     var code = $("pcode").value, btn = this.querySelector("button");
     if (!/^\d{6}$/.test(code)) { $("perr").textContent = "숫자 6자리를 넣어 주세요."; return; }
     btn.disabled = true; btn.textContent = "연결하는 중…";
-    var label = (/iPad|Tablet|SM-T/i.test(navigator.userAgent) ? "태블릿" : "휴대폰") + " · " + new Date().toLocaleDateString("ko-KR");
+    var ua = navigator.userAgent;
+    var label = /iPhone/.test(ua) ? "아이폰" : /iPad|Macintosh.*Mobile/.test(ua) ? "아이패드"
+      : /Android/.test(ua) ? (/Mobile/.test(ua) ? "안드로이드 휴대폰" : "안드로이드 태블릿") : "매장 기기";
     api("pair", { code: code, label: label }).then(function (r) {
       S = { token: r.token, b: r.b, branch: r.branch }; save(KEY, S);
       $("pform").parentNode.hidden = true; $("pdone").hidden = false;

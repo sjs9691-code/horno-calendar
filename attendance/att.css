@@ -26,6 +26,14 @@ h1,h2,h3,p{margin:0}
 .hdt{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
 .tbtn{display:inline-flex;align-items:center;min-height:36px;padding:0 14px;border:1px solid rgba(255,255,255,.45);background:transparent;color:#fff;border-radius:999px;font-size:13.5px;text-decoration:none;transition:transform .16s var(--ease)}
 .tbtn:active{transform:scale(.97)}
+@media (max-width:640px){
+  .top{padding-top:12px}
+  .hd{align-items:center;padding-bottom:8px}
+  .eyebrow{display:none}
+  .top h1{font-size:22px;white-space:nowrap}
+  .tbtn{min-height:32px;padding:0 11px;font-size:13px}
+  .tbtn.wide-only{display:none}
+}
 .tabs{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;margin:0 -4px}
 .tabs::-webkit-scrollbar{display:none}
 .tabs button{flex:none;border:0;background:none;color:rgba(255,255,255,.82);padding:10px 14px 12px;font-size:15px;font-weight:500;border-bottom:3px solid transparent;display:inline-flex;align-items:center;gap:6px}
