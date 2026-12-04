@@ -23,6 +23,23 @@
 - 접속 코드는 저장소에 두지 않아요. 처음 코드는 `server/seed.mjs`로 만들어 `netlify blobs:set horno27 config --input <파일>`로 넣었어요.
 - 화면은 1분마다, 그리고 앱으로 돌아올 때 새 공지·체크를 받아 와요(실시간 푸시 아님).
 
+## 출퇴근 기록 (2026-12 추가)
+
+매장 기기에서 이름을 누르고 사진을 찍어 출퇴근을 남기고, 본사가 전 지점 근태를 확인해요. 얼굴 인식은 하지 않고 사진만 증빙으로 남겨요.
+
+- **매장 화면:** https://sjs9691-code.github.io/horno-calendar/kiosk/
+  - 본사가 발급한 6자리 연결 코드로 한 번 연결해요.
+  - 흐름: 이름 → 출근/퇴근 → 3초 뒤 촬영 → 완료. 5초 안에는 "잘못 찍었어요"로 바로 취소할 수 있어요.
+  - 인터넷이 끊기면 기기에 보관했다가 연결되면 보내요.
+- **본사 화면:** https://sjs9691-code.github.io/horno-calendar/attendance/ (캘린더 ⋯ 메뉴에도 링크가 있어요)
+  - 관리자 코드로 로그인해요. 캘린더가 열린 모드여도 여기는 로그인해야 열려요.
+  - 탭: 오늘 · 월별(엑셀 내려받기) · 확인할 것(출퇴근 누락) · 직원 · 기기
+- **서버:** `/att` 함수(`server/netlify/functions/att.mjs`). 계산은 `server/netlify/lib/att-core.mjs`, Blobs 스토어는 `horno-att`.
+  - 매일 03:00(KST)에 `att-clean.mjs`가 90일 지난 사진을 지워요.
+- **테스트:** `server/test/`
+  - 배포 폴더(`~/horno-calendar-api`)에 `netlify/`와 `test/`를 복사한 뒤 `node --test test/*.test.mjs`로 돌려요.
+- **설계·계획:** `docs/superpowers/specs/2026-12-04-attendance-design.md`, `docs/superpowers/plans/2026-12-04-attendance.md`
+
 ## 파일
 
 | 파일 | 내용 |
@@ -31,6 +48,8 @@
 | `app.js` | 화면·동작 |
 | `styles.css` | 스타일 (라이트·다크·인쇄) |
 | `index.html` | 뼈대 |
+| `kiosk/` | 출퇴근 매장 화면 |
+| `attendance/` | 출퇴근 본사 화면 |
 
 ## 일정 고치기
 
