@@ -46,14 +46,19 @@ function unsign(secret, token) {
   try { return JSON.parse(Buffer.from(p, "base64url").toString("utf8")); } catch { return null; }
 }
 
-/* 같은 IP에서 코드를 계속 틀리면 잠근다. 맞는지 보기 전에 횟수를 먼저 올려야 동시 시도에도 걸린다. */
+/* 코드 시도 제한. Blobs에는 원자적 증가가 없어서, 시도마다 고유 키를 하나 쓰고 나서 같은 구간의 키 개수를 센다.
+   (읽고-더하고-쓰기 방식은 동시에 수백 번 보내면 모두 0을 읽고 통과한다)
+   - 같은 IP: 15분에 10번
+   - 연결 코드는 전체 합쳐 1분에 30번 — IP를 바꿔 가며 6자리를 맞히는 것도 막는다 */
+async function attempt(att, scope, windowMs, max, now) {
+  const prefix = `try/${scope}/${Math.floor(now / windowMs)}/`;
+  await att.setJSON(prefix + randomBytes(6).toString("hex"), now);
+  const { blobs } = await att.list({ prefix });
+  if (blobs.length > max) fail(429, windowMs > 60e3 ? "코드를 여러 번 틀렸어요. 15분 뒤에 다시 해 주세요." : "잠시 후 다시 해 주세요.");
+}
 async function throttle(att, ip, kind, now) {
-  const key = `throttle/${kind}/` + createHash("sha256").update(String(ip)).digest("hex").slice(0, 24);
-  const th = (await att.get(key, { type: "json" })) || { n: 0, t: 0 };
-  const fresh = now - th.t > LOCK_MS;
-  if (!fresh && th.n >= MAX_FAIL) fail(429, "코드를 여러 번 틀렸어요. 15분 뒤에 다시 해 주세요.");
-  await att.setJSON(key, { n: fresh ? 1 : th.n + 1, t: fresh ? now : th.t });
-  return () => att.delete(key);
+  await attempt(att, kind + "/" + createHash("sha256").update(String(ip)).digest("hex").slice(0, 24), LOCK_MS, MAX_FAIL, now);
+  if (kind === "pair") await attempt(att, "pair-all", 60e3, 30, now);
 }
 
 /* ---------- 읽기 ---------- */
@@ -93,11 +98,11 @@ async function roster(att, b, now) {
 
 /* ---------- 매장 기기 ---------- */
 async function pair(att, ip, body, now) {
-  const ok = await throttle(att, ip, "pair", now);
+  await throttle(att, ip, "pair", now);
   const code = String(body.code || "").replace(/\D/g, "");
   const p = /^\d{6}$/.test(code) ? await att.get("pair/" + code, { type: "json" }) : null;
   if (!p || p.exp < now) fail(401, "연결 코드가 맞지 않거나 10분이 지났어요. 본사에 새 코드를 받아 주세요.");
-  await Promise.all([att.delete("pair/" + code), ok()]);
+  await att.delete("pair/" + code);
   const dev = { id: newId("d", now), b: p.b, label: clean(body.label, 30) || "매장 기기", at: now, off: false };
   await Promise.all([att.setJSON("dev/" + dev.id, dev), att.setJSON("seen/" + dev.id, now)]);
   return { token: sign(await secretOf(att), { r: "k", d: dev.id, b: dev.b }), b: dev.b, branch: BR[dev.b] };
@@ -143,12 +148,11 @@ async function undo(att, dev, body, now) {
 
 /* ---------- 관리자 ---------- */
 async function login(att, cal, ip, body, now) {
-  const ok = await throttle(att, ip, "login", now);
+  await throttle(att, ip, "login", now);
   const cfg = await cal.get("config", { type: "json" });
   const a = cfg && cfg.codes && cfg.codes.admin;
   const code = clean(body.code, 64);
   if (!a || !code || !same(a.h, hmac(cfg.secret, "code:" + code).toString("hex"))) fail(401, "관리자 코드가 맞지 않아요.");
-  await ok();
   const exp = now + ADMIN_MS;
   return { token: sign(await secretOf(att), { r: "a", v: a.v, exp }), exp };
 }
@@ -212,7 +216,7 @@ async function fix(att, body, now) {
     if (t <= now - 400 * 864e5) fail(400, "400일보다 오래된 기록은 고칠 수 없어요.");
   };
   const f = { id: newId("f", now), op, b, note: clean(body.note, 200) || { add: "기록 추가", void: "기록 취소", move: "시각 고침" }[op], at: now, by: "관리자" };
-  let month;
+  let month, targetT = null;
   if (op === "add") {
     const staff = (await getStaff(att)).find(s => s.id === body.staff && s.b === b);
     if (!staff) fail(400, "그 지점 직원이 아니에요.");
@@ -226,12 +230,17 @@ async function fix(att, body, now) {
     if (leaf) {
       if (!(await att.get(punchKey(b, leaf.leaf), { type: "json" }))) fail(404, "없는 기록이에요.");
       Object.assign(f, { target: leaf.leaf, staff: leaf.staff, kind: leaf.kind });
-      month = kstMonth(leaf.t);
+      targetT = leaf.t;
     } else if (/^[mv]_f[0-9a-z]{6,40}$/.test(target) && okT(Number(body.tm))) {
       Object.assign(f, { target }, STAFF_RE.test(body.staff) ? { staff: body.staff } : {});
-      month = kstMonth(Number(body.tm));
+      targetT = Number(body.tm);
     } else fail(400, "고칠 기록을 확인해 주세요.");
-    if (op === "move") { needT(Number(body.t)); f.t = Math.floor(Number(body.t)); }
+    month = kstMonth(targetT);
+    if (op === "move") {
+      needT(Number(body.t)); f.t = Math.floor(Number(body.t));
+      // 수정은 원래 기록의 달에 저장되고, 화면은 그 달과 앞뒤 하루만 함께 읽는다. 다른 달로 멀리 옮기면 어느 달에도 안 보이게 된다.
+      if (kstMonth(f.t) !== month && Math.abs(f.t - targetT) > 864e5) fail(400, "다른 달로는 하루 안에서만 옮길 수 있어요. 이 기록을 취소하고 새로 추가해 주세요.");
+    }
   }
   await att.setJSON(`fx/${month}/${b}/${f.id}`, f);
   return { ok: true, id: f.id };

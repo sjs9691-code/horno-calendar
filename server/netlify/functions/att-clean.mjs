@@ -7,7 +7,10 @@ export const config = { schedule: "0 18 * * *" };
 const KEEP_DAYS = 90, SWEEP_DAYS = 30; // 91~120일 전 날짜를 매일 훑는다(며칠 실행이 빠져도 따라잡음)
 
 export async function clean(att, now = Date.now()) {
-  const today = kstDate(now), out = { photos: 0, pairs: 0, throttles: 0 };
+  const today = kstDate(now), out = { photos: 0, pairs: 0, throttles: 0, tries: 0 };
+  // 코드 시도 기록: try/<범위>/<구간 번호>/<임의값> — 값이 시도 시각
+  const { blobs: tries } = await att.list({ prefix: "try/" });
+  for (const x of tries) { const v = await att.get(x.key, { type: "json" }); if (!(now - v < 864e5)) { await att.delete(x.key); out.tries++; } }
   for (let i = KEEP_DAYS + 1; i <= KEEP_DAYS + SWEEP_DAYS; i++) {
     const { blobs } = await att.list({ prefix: `ph/${addDays(today, -i)}/` });
     await Promise.all(blobs.map(x => att.delete(x.key)));

@@ -16,16 +16,19 @@
   var skew = 0;               // 서버 시각 - 기기 시각
 
   /* ---------- 서버 ---------- */
+  var TIMEOUT_MS = 15e3; // 반쯤 끊긴 연결에서 화면이 멈추지 않게. 시간 초과는 인터넷 끊김처럼 기기에 보관한다(같은 요청 id라 다시 보내도 1건)
   function api(a, body) {
     var o = { a: a };
     for (var k in body) o[k] = body[k];
-    return fetch(API, { method: "POST", headers: Object.assign({ "content-type": "application/json" }, S && S.token ? { authorization: "Bearer " + S.token } : {}), body: JSON.stringify(o), cache: "no-store" })
+    var ctl = window.AbortController ? new AbortController() : null, to = ctl ? setTimeout(function () { ctl.abort(); }, TIMEOUT_MS) : 0;
+    return fetch(API, { method: "POST", headers: Object.assign({ "content-type": "application/json" }, S && S.token ? { authorization: "Bearer " + S.token } : {}), body: JSON.stringify(o), cache: "no-store", signal: ctl ? ctl.signal : undefined })
       .then(function (res) {
+        clearTimeout(to);
         return res.json().catch(function () { return {}; }).then(function (j) {
           if (!res.ok) { var e = new Error(j.error || "잠시 후 다시 해 주세요."); e.status = res.status; throw e; }
           return j;
         });
-      }, function () { var e = new Error("인터넷 연결이 끊겼어요."); e.net = true; throw e; });
+      }, function () { clearTimeout(to); var e = new Error("인터넷 연결이 끊겼어요."); e.net = true; throw e; });
   }
   function rid() { var a = new Uint8Array(8); crypto.getRandomValues(a); return Array.prototype.map.call(a, function (x) { return ("0" + x.toString(16)).slice(-2); }).join(""); }
 
@@ -213,7 +216,10 @@
       }, function (e) {
         if (e.net) {
           Q.push(it); while (Q.length > QMAX) Q.shift(); save(QKEY, Q);
-          doneScr({ name: s.name, kind: kind, t: nowS(), queued: true, undo: function () { Q = Q.filter(function (x) { return x.q !== it.q; }); save(QKEY, Q); return Promise.resolve(); } });
+          doneScr({ name: s.name, kind: kind, t: nowS(), queued: true, undo: function () {
+            if (inflight === it.q) { var e2 = new Error("지금 막 보내는 중이라 여기서는 취소할 수 없어요. 본사에 말씀해 주세요."); return Promise.reject(e2); }
+            Q = Q.filter(function (x) { return x.q !== it.q; }); save(QKEY, Q); return Promise.resolve();
+          } });
         } else if (e.status === 401) unpair(e.message);
         else alertBox(e.message);
       });
@@ -247,17 +253,20 @@
   }
 
   /* ---------- 오프라인 큐 ---------- */
-  var flushing = false;
+  var flushing = false, inflight = null;
+  var DROP = { 400: 1, 403: 1, 404: 1, 409: 1 }; // 서버가 내용을 보고 거절한 것(중복·퇴사 등)만 버린다. 5xx·429는 잠깐 뒤 다시.
+  function drop(q) { Q = Q.filter(function (x) { return x.q !== q; }); save(QKEY, Q); }
   function flush() {
     if (flushing || !Q.length || !S) return;
     flushing = true;
     (function next() {
-      if (!Q.length) { flushing = false; refresh(); return; }
-      var it = Q[0];
-      api("punch", { staff: it.staff, kind: it.kind, photo: it.photo, q: it.q, dt: it.dt }).then(function () { Q.shift(); save(QKEY, Q); next(); }, function (e) {
-        if (e.net) { flushing = false; offbar(); return; }
+      if (!Q.length) { flushing = false; inflight = null; refresh(); return; }
+      var it = Q[0]; inflight = it.q;
+      api("punch", { staff: it.staff, kind: it.kind, photo: it.photo, q: it.q, dt: it.dt }).then(function () { inflight = null; drop(it.q); next(); }, function (e) {
+        inflight = null;
         if (e.status === 401) { flushing = false; unpair(e.message); return; }
-        Q.shift(); save(QKEY, Q); next(); // 중복·퇴사 등 서버가 거절한 기록은 버린다
+        if (DROP[e.status]) { drop(it.q); next(); return; }
+        flushing = false; offbar(); // 인터넷 끊김·서버 오류: 남겨 두고 1분 뒤 다시
       });
     })();
   }

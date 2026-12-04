@@ -49,6 +49,19 @@ test("로그인: 열린 모드여도 토큰 없이는 401, 틀린 코드 401, 10
   assert.equal((await call("login", { code: "admin-code-1" })).status, 200);
 });
 
+test("동시에 몰아서 보내도 같은 IP는 10번까지만 확인", async () => {
+  const rs = await Promise.all(Array.from({ length: 25 }, (_, i) => call("pair", { code: String(100000 + i) })));
+  assert.ok(rs.filter(r => r.status === 429).length >= 15, "15번 이상은 429");
+});
+
+test("연결 코드는 IP를 바꿔도 전체 1분에 30번까지만", async () => {
+  const rs = [];
+  for (let i = 0; i < 35; i++) { ip = "9.9.9." + i; rs.push(await call("pair", { code: "123456" })); }
+  assert.equal(rs.filter(r => r.status === 429).length, 5);
+  clock += 61e3; ip = "8.8.8.8";
+  assert.equal((await call("pair", { code: "123456" })).status, 401, "다음 1분에는 다시 확인");
+});
+
 test("관리자 코드 버전이 바뀌면 기존 토큰 무효, 7일 지나면 만료", async () => {
   const at = await admin();
   assert.equal((await call("devices", {}, at)).status, 200);
@@ -191,6 +204,23 @@ test("확인할 것 → 퇴근 시각 넣기(add) → 사라짐, 시각 고치�
   assert.equal(m.body.shifts.find(x => x.staff === id).st, "noout");
   assert.equal(m.body.fixes.length, 3);
   assert.equal((await call("fix", { op: "add", b: "hapjeong", staff: "s없음", kind: "out", t: t0 }, at)).status, 400);
+  const fut = await call("fix", { op: "add", b: "hapjeong", staff: id, kind: "out", t: clock + 2 * H }, at);
+  assert.equal(fut.status, 400); assert.match(fut.body.error, /아직 오지 않은/);
+});
+
+test("다른 달로 옮기기: 하루 안은 되고, 멀리는 거절", async () => {
+  const { kt, staff } = await setup();
+  clock = Date.UTC(2027, 0, 31, 14, 0); // 1/31 23:00 KST
+  const at = await admin();
+  const r = await call("punch", { staff: staff[0].id, kind: "in", photo: JPEG, q: "mv1aaaaa" }, kt);
+  clock += 40 * 24 * H;
+  const at2 = await admin();
+  const far = await call("fix", { op: "move", b: "hapjeong", target: r.body.leaf, t: Date.UTC(2027, 1, 20, 0, 0) }, at2);
+  assert.equal(far.status, 400); assert.match(far.body.error, /하루 안/);
+  assert.equal((await call("fix", { op: "move", b: "hapjeong", target: r.body.leaf, t: r.body.t + 2 * H }, at2)).status, 200);
+  const feb = await call("month", { b: "hapjeong", month: "2027-02" }, at2);
+  assert.equal(feb.body.shifts.filter(s => s.staff === staff[0].id).length, 1, "2월 1일 01:00으로 옮긴 기록이 2월에 보임");
+  assert.ok(at);
 });
 
 test("오늘: 지점별 근무·기기 접속, 사진 받기", async () => {
@@ -220,6 +250,6 @@ test("정리: 90일 지난 사진·만료 코드·하루 지난 시도 기록만
   assert.equal(keys.filter(k => k.startsWith("ph/")).length, 1, "최근 사진만 남음");
   assert.equal(keys.filter(k => k.startsWith("p/")).length, 2, "출퇴근 기록은 남음");
   assert.equal(keys.filter(k => k.startsWith("pair/")).length, 0);
-  assert.equal(keys.filter(k => k.startsWith("throttle/")).length, 0);
+  assert.equal(keys.filter(k => k.startsWith("try/")).length, 0, "하루 지난 코드 시도 기록 지움");
   assert.equal(r.photos, 1);
 });
