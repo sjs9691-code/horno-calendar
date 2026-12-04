@@ -107,7 +107,10 @@
     var img = ev.target.closest && ev.target.closest("img.thumb[data-ph]");
     if (!img || !img.closest(".dlg")) return;
     ev.stopPropagation();
-    getPhoto(img.dataset.ph).then(function (src) { $("pvi").src = src; $("pvi").alt = img.dataset.cap + " 사진"; $("pvt").textContent = img.dataset.cap; $("pv").showModal(); }, oops);
+    getPhoto(img.dataset.ph).then(function (src) {
+      var big = new Image(); big.src = src; big.alt = img.dataset.cap + " 사진";
+      $("pvb").replaceChildren(big); $("pvt").textContent = img.dataset.cap; $("pv").showModal();
+    }, oops);
   });
 
   function tags(p) {

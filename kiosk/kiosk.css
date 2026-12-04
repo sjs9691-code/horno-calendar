@@ -37,7 +37,7 @@ transition:transform .16s var(--ease),background-color .15s}
 #pform label{font-size:15px;color:var(--mut)}
 #pcode{width:100%;min-height:76px;border:2px solid var(--line);border-radius:14px;background:var(--card);text-align:center;font-size:38px;font-weight:700;letter-spacing:.3em;padding:0 0 0 .3em;font-variant-numeric:tabular-nums;-webkit-user-select:text;user-select:text}
 #pcode:focus{border-color:var(--ink);outline:0}
-#pcode::placeholder{color:#d6cdc5}
+#pcode::placeholder{color:#9a8f86}
 .err{min-height:1.5em;color:var(--red);font-size:15px;font-weight:500}
 .hint{color:var(--mut);font-size:14px;text-align:center}
 .steps{margin:4px 0;padding:0;list-style:none;counter-reset:s;display:flex;flex-direction:column;gap:12px}
@@ -68,7 +68,7 @@ background:var(--card);border:1px solid var(--line);border-radius:14px;box-shado
 .card:active{transform:scale(.97);border-color:var(--ink)}
 .card b{font-size:23px;line-height:1.2;letter-spacing:-.01em}
 .card span{font-size:14px;color:var(--mut);font-variant-numeric:tabular-nums}
-.card.on{background:var(--green-b);border-color:var(--green-l);box-shadow:inset 5px 0 0 var(--green)}
+.card.on{background:var(--green-b);border:2px solid var(--green);padding:11px 15px}
 .card.on span{color:var(--green);font-weight:500}
 .card.q span::after{content:" · 전송 대기";color:var(--amber)}
 .empty{margin:auto;text-align:center;color:var(--mut);font-size:17px;padding:40px 0}
