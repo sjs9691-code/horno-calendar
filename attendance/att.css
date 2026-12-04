@@ -71,7 +71,9 @@ button.stat:active{transform:scale(.98)}
 .br-h .mut{font-size:13.5px}
 .br-h .dv{margin-left:auto;font-size:13.5px}
 .dv.bad{color:var(--bad);font-weight:500}
-.row{display:grid;grid-template-columns:52px minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr) 84px;align-items:center;gap:12px;width:100%;padding:8px 4px;border:0;border-bottom:1px solid var(--line);background:none;text-align:left;transition:background-color .15s}
+.blank{padding-top:4px}
+.linkbtn{border:0;background:none;padding:2px 0;color:var(--red);font-weight:500;text-decoration:underline;text-underline-offset:3px}
+.row{display:grid;grid-template-columns:52px minmax(96px,200px) minmax(96px,200px) minmax(96px,200px) minmax(0,1fr);align-items:center;gap:12px;width:100%;padding:8px 4px;border:0;border-bottom:1px solid var(--line);background:none;text-align:left;transition:background-color .15s}
 .row:hover{background:var(--soft)}
 .row .nm{font-weight:700;font-size:16px}
 .row .tm{font-variant-numeric:tabular-nums}
@@ -94,7 +96,7 @@ button.stat:active{transform:scale(.98)}
 .tag.off{background:var(--amber-b);color:var(--amber);border-color:transparent}
 
 /* 월별 표 */
-.mtab-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:10px}
+.mtab-wrap{overflow-x:auto;overflow-y:hidden;border:1px solid var(--line);border-radius:10px}
 .mtab{border-collapse:separate;border-spacing:0;font-size:13px;font-variant-numeric:tabular-nums;min-width:100%}
 .mtab th,.mtab td{border-bottom:1px solid var(--line);border-right:1px solid var(--line);padding:0;text-align:center;height:42px;min-width:38px}
 .mtab thead th{position:sticky;top:0;background:var(--soft);font-weight:500;font-size:12px;line-height:1.2;padding:4px 2px}
@@ -108,6 +110,9 @@ button.stat:active{transform:scale(.98)}
 .mtab td.bad button{background:var(--bad-b);color:var(--bad);font-weight:700}
 .mtab td.on button{background:var(--green-b);color:var(--green);font-weight:700}
 .mtab td.sum{font-weight:700;padding:0 10px;white-space:nowrap;background:var(--soft)}
+.mtab td.sum.badn{color:var(--bad)}
+.mtab thead th.sum{min-width:46px}
+.mtab thead th.now{background:var(--red);color:#fff}.mtab thead th.now small{color:#fff}
 .mtab tr.off th.nm{color:var(--mut);font-weight:400}
 .legend{margin-top:10px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .empty{padding:40px 16px;text-align:center;color:var(--mut)}

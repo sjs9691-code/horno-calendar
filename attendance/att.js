@@ -137,16 +137,17 @@
     $("tstats").innerHTML = stat(working, isToday ? "지금 근무 중" : "그날 근무 중이던 사람") + stat(came, isToday ? "오늘 출근" : "그날 출근")
       + stat(iss, "이번 달 확인할 것", iss ? "warn" : "", "issues") + stat(stale, "3시간 넘게 연락 없는 기기", stale ? "warn" : "", "devices");
     var staffOf = function (b) { return STAFF.filter(function (s) { return s.b === b && s.on; }).length; };
-    $("tlist").innerHTML = T.branches.map(function (b) {
+    var blank = T.branches.filter(function (b) { return !b.shifts.length && !b.devices.length && !staffOf(b.b); });
+    $("tlist").innerHTML = T.branches.filter(function (b) { return blank.indexOf(b) < 0; }).map(function (b) {
       var sh = b.shifts.slice().sort(function (x, y) { return (x.st === "open" ? 0 : 1) - (y.st === "open" ? 0 : 1) || ((x.in || x.out).t - (y.in || y.out).t); });
       var on = sh.filter(function (s) { return s.st === "open"; }).length;
       var last = b.devices.reduce(function (m, d) { return Math.max(m, d.seen || 0); }, 0);
       var dv = !b.devices.length ? '<span class="dv bad">연결된 매장 기기 없음</span>'
         : '<span class="dv' + (T.now - last > STALE_MS ? " bad" : " mut") + '">기기 ' + b.devices.length + "대 · " + ago(last) + "</span>";
-      if (!sh.length && !b.devices.length && !staffOf(b.b)) return '<div class="br"><div class="br-h"><h3>' + b.branch + '</h3><span class="mut">아직 직원·기기가 없어요</span></div></div>';
       return '<div class="br"><div class="br-h"><h3>' + b.branch + '</h3><span class="mut">근무 중 ' + on + " · 기록 " + sh.length + "건</span>" + dv + "</div>"
         + (sh.length ? sh.map(function (s) { return rowHTML(b.b, s); }).join("") : '<p class="none">이날 기록이 없어요.</p>') + "</div>";
-    }).join("");
+    }).join("") + (blank.length ? '<p class="mut sm blank">아직 직원·기기를 등록하지 않은 지점: ' + blank.map(function (b) { return b.branch; }).join(", ")
+      + ' — <button class="linkbtn" type="button" data-go="staff">직원 넣기</button> · <button class="linkbtn" type="button" data-go="devices">기기 연결</button></p>' : "");
     hydrate($("tlist"));
   }
   function rowHTML(b, s) {
@@ -160,7 +161,10 @@
       + '<span class="tm tout"><small>퇴근</small>' + (s.out ? hm(s.out.t) + day + tags(s.out) : "—") + "</span>"
       + '<span class="du">' + du + "</span></button>";
   }
-  $("tlist").addEventListener("click", function (ev) { var r = ev.target.closest(".row"); if (r) openDay(r.dataset.b, r.dataset.staff, r.dataset.date); });
+  $("tlist").addEventListener("click", function (ev) {
+    var r = ev.target.closest(".row"); if (r) return openDay(r.dataset.b, r.dataset.staff, r.dataset.date);
+    var g = ev.target.closest("[data-go]"); if (g) setTab(g.dataset.go);
+  });
   $("tstats").addEventListener("click", function (ev) { var b = ev.target.closest("[data-go]"); if (b) setTab(b.dataset.go); });
   $("tdate").addEventListener("change", function () { loadToday().catch(oops); });
   $("tprev").addEventListener("click", function () { $("tdate").value = addDays($("tdate").value || today(), -1); loadToday().catch(oops); });
@@ -181,9 +185,10 @@
     var days = monthDays(M.month), g = byStaffDate(M);
     var rows = M.staff.filter(function (s) { return s.on || g[s.id]; });
     if (!rows.length) { $("mwrap").innerHTML = '<p class="empty">' + M.branch + "에 등록된 직원이 없어요. 직원 탭에서 추가해 주세요.</p>"; return; }
-    var head = '<tr><th class="nm" scope="col">이름</th>' + days.map(function (d) {
-      var w = dowOf(d); return '<th scope="col" class="' + (w === 6 ? "sat" : w === 0 ? "sun" : "") + '">' + +d.slice(8) + "<small>" + DOW[w] + "</small></th>";
-    }).join("") + '<th scope="col">합계</th><th scope="col">일수</th><th scope="col">누락</th></tr>';
+    var td0 = today();
+    var head = '<tr><th class="nm" scope="col">이름</th><th scope="col" class="sum">합계<small>시간</small></th><th scope="col" class="sum">일수</th><th scope="col" class="sum">누락</th>' + days.map(function (d) {
+      var w = dowOf(d); return '<th scope="col" class="' + (w === 6 ? "sat" : w === 0 ? "sun" : "") + (d === td0 ? " now" : "") + '"' + (d === td0 ? ' aria-current="date"' : "") + ">" + +d.slice(8) + "<small>" + DOW[w] + "</small></th>";
+    }).join("") + "</tr>";
     var body = rows.map(function (s) {
       var tot = 0, n = 0, bad = 0;
       var cells = days.map(function (d) {
@@ -196,8 +201,8 @@
         var txt = isBad ? "누락" : isOn ? "근무" : hrs(mins);
         return '<td class="' + (isBad ? "bad" : isOn ? "on" : "v") + '"><button type="button" data-d="' + d + '" aria-label="' + esc(s.name) + " " + md(d) + " " + txt + '">' + txt + "</button></td>";
       }).join("");
-      return '<tr class="' + (s.on ? "" : "off") + '" data-staff="' + esc(s.id) + '"><th class="nm" scope="row">' + esc(s.name) + (s.on ? "" : " (퇴사)") + "</th>" + cells
-        + '<td class="sum">' + hrs(tot) + '</td><td class="sum">' + n + '</td><td class="sum">' + (bad || "") + "</td></tr>";
+      return '<tr class="' + (s.on ? "" : "off") + '" data-staff="' + esc(s.id) + '"><th class="nm" scope="row">' + esc(s.name) + (s.on ? "" : " (퇴사)") + "</th>"
+        + '<td class="sum">' + hrs(tot) + '</td><td class="sum">' + n + '</td><td class="sum' + (bad ? " badn" : "") + '">' + (bad || "") + "</td>" + cells + "</tr>";
     }).join("");
     $("mwrap").innerHTML = '<table class="mtab"><caption class="sr">' + esc(M.branch + " " + M.month) + " 근무표</caption><thead>" + head + "</thead><tbody>" + body + "</tbody></table>";
   }
@@ -296,8 +301,10 @@
         return '<p class="sum-line">' + (s.st === "ok" ? "근무 " + dur(s.min) : '<span class="tag ' + (s.st === "open" ? "on" : "bad") + '">' + ST[s.st] + "</span>") + "</p>"
           + (s.in ? punch(s.in, "출근") : "") + (s.out ? punch(s.out, "퇴근") : "");
       }).join("") : '<p class="mut">이날 기록이 없어요.</p>';
+      var lastSt = sh.length ? sh[sh.length - 1].st : "";
+      var wantOut = lastSt === "open" || lastSt === "noout";
       html += '<form class="add" id="addf"><h3>기록 추가</h3>'
-        + '<label class="sr" for="ak">종류</label><select id="ak"><option value="in">출근</option><option value="out">퇴근</option></select>'
+        + '<label class="sr" for="ak">종류</label><select id="ak"><option value="in">출근</option><option value="out"' + (wantOut ? " selected" : "") + ">퇴근</option></select>"
         + '<label class="sr" for="ad">날짜</label><input type="date" id="ad" value="' + date + '">'
         + '<label class="sr" for="at">시각</label><input type="time" id="at" required>'
         + '<label class="sr" for="an">메모</label><input type="text" id="an" maxlength="200" placeholder="메모 (예: 점장 확인)">'

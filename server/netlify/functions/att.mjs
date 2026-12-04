@@ -206,13 +206,18 @@ async function fix(att, body, now) {
   const b = BIDS.includes(body.b) ? body.b : fail(400, "지점을 골라 주세요.");
   const op = ["add", "void", "move"].includes(body.op) ? body.op : fail(400, "수정 방법을 골라 주세요.");
   const okT = t => Number.isFinite(t) && t > now - 400 * 864e5 && t < now + 3600e3;
+  const needT = t => {
+    if (!Number.isFinite(t)) fail(400, "시각을 확인해 주세요.");
+    if (t >= now + 3600e3) fail(400, "아직 오지 않은 시각은 넣을 수 없어요.");
+    if (t <= now - 400 * 864e5) fail(400, "400일보다 오래된 기록은 고칠 수 없어요.");
+  };
   const f = { id: newId("f", now), op, b, note: clean(body.note, 200) || { add: "기록 추가", void: "기록 취소", move: "시각 고침" }[op], at: now, by: "관리자" };
   let month;
   if (op === "add") {
     const staff = (await getStaff(att)).find(s => s.id === body.staff && s.b === b);
     if (!staff) fail(400, "그 지점 직원이 아니에요.");
     if (body.kind !== "in" && body.kind !== "out") fail(400, "출근인지 퇴근인지 골라 주세요.");
-    if (!okT(Number(body.t))) fail(400, "시각을 확인해 주세요.");
+    needT(Number(body.t));
     Object.assign(f, { staff: staff.id, kind: body.kind, t: Math.floor(Number(body.t)) });
     month = kstMonth(f.t);
   } else {
@@ -226,7 +231,7 @@ async function fix(att, body, now) {
       Object.assign(f, { target }, STAFF_RE.test(body.staff) ? { staff: body.staff } : {});
       month = kstMonth(Number(body.tm));
     } else fail(400, "고칠 기록을 확인해 주세요.");
-    if (op === "move") { if (!okT(Number(body.t))) fail(400, "시각을 확인해 주세요."); f.t = Math.floor(Number(body.t)); }
+    if (op === "move") { needT(Number(body.t)); f.t = Math.floor(Number(body.t)); }
   }
   await att.setJSON(`fx/${month}/${b}/${f.id}`, f);
   return { ok: true, id: f.id };
