@@ -55,7 +55,7 @@ h1,h2,h3,p{margin:0}
 input[type=date],input[type=month],input[type=time],input[type=text],input[type=password],select,textarea{min-height:40px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:6px 10px}
 textarea{width:100%;resize:vertical;line-height:1.5}
 .card-box{border:1px solid var(--line);border-radius:12px;padding:20px;display:flex;flex-direction:column;gap:10px;background:var(--bg)}
-.card-box h2{font-size:22px}.card-box h3{font-size:17px}
+.card-box h2{font-size:22px}.card-box h3,#sform h2{font-size:17px}
 .card-box label{font-size:14px;color:var(--mut)}
 .card-box input{width:100%;min-height:46px;font-size:17px}
 
@@ -75,7 +75,7 @@ button.stat:active{transform:scale(.98)}
 /* 오늘: 지점별 */
 .br{margin-bottom:22px}
 .br-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;padding-bottom:8px;border-bottom:2px solid var(--ink);margin-bottom:2px}
-.br-h h3{font-size:18px;letter-spacing:-.01em}
+.br-h h2{font-size:18px;letter-spacing:-.01em}
 .br-h .mut{font-size:13.5px}
 .br-h .dv{margin-left:auto;font-size:13.5px}
 .dv.bad{color:var(--bad);font-weight:500}
@@ -151,7 +151,7 @@ details.gone summary{cursor:pointer;color:var(--mut);padding:8px 4px}
 .intro{max-width:56em;margin-bottom:18px}
 .dbr{border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:12px}
 .dbr-h{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
-.dbr-h h3{font-size:17px;margin-right:auto}
+.dbr-h h2{font-size:17px;margin-right:auto}
 .dev{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;padding:10px 0 0;margin-top:10px;border-top:1px solid var(--line);font-size:14px}
 .dev b{font-weight:500}
 .dev .btn{margin-left:auto}

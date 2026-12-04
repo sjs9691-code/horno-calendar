@@ -51,6 +51,7 @@ transition:transform .16s var(--ease),background-color .15s}
 .main{display:flex;flex-direction:column}
 .band{background:var(--red);color:#fff;display:flex;align-items:flex-end;justify-content:space-between;gap:16px;padding:calc(14px + var(--safe-t)) 20px 16px}
 .who{cursor:default}
+.band .eyebrow{opacity:1}
 .who strong{display:block;font-size:30px;line-height:1.15;letter-spacing:-.02em}
 .clock{text-align:right;font-variant-numeric:tabular-nums;line-height:1.1}
 .clock b{display:block;font-size:42px;letter-spacing:-.02em}

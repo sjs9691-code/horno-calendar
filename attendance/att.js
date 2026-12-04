@@ -151,7 +151,7 @@
       var last = b.devices.reduce(function (m, d) { return Math.max(m, d.seen || 0); }, 0);
       var dv = !b.devices.length ? '<span class="dv bad">연결된 매장 기기 없음</span>'
         : '<span class="dv' + (T.now - last > STALE_MS ? " bad" : " mut") + '">기기 ' + b.devices.length + "대 · " + ago(last) + "</span>";
-      return '<div class="br"><div class="br-h"><h3>' + b.branch + '</h3><span class="mut">근무 중 ' + on + " · 기록 " + sh.length + "건</span>" + dv + "</div>"
+      return '<div class="br"><div class="br-h"><h2>' + b.branch + '</h2><span class="mut">근무 중 ' + on + " · 기록 " + sh.length + "건</span>" + dv + "</div>"
         + (sh.length ? sh.map(function (s) { return rowHTML(b.b, s); }).join("") : '<p class="none">이날 기록이 없어요.</p>') + "</div>";
     }).join("") + (blank.length ? '<p class="mut sm blank">아직 직원·기기를 등록하지 않은 지점: ' + blank.map(function (b) { return b.branch; }).join(", ")
       + ' — <button class="linkbtn" type="button" data-go="staff">직원 넣기</button> · <button class="linkbtn" type="button" data-go="devices">기기 연결</button></p>' : "");
@@ -390,7 +390,7 @@
     var now = Date.now();
     $("dlist").innerHTML = BIDS.map(function (b) {
       var ds = D.filter(function (d) { return d.b === b; });
-      return '<div class="dbr"><div class="dbr-h"><h3>' + BR[b] + '</h3><span class="mut sm">' + (ds.length ? "기기 " + ds.length + "대" : "연결된 기기 없음") + '</span><button class="btn sm pri" type="button" data-pair="' + b + '">연결 코드 만들기</button></div>'
+      return '<div class="dbr"><div class="dbr-h"><h2>' + BR[b] + '</h2><span class="mut sm">' + (ds.length ? "기기 " + ds.length + "대" : "연결된 기기 없음") + '</span><button class="btn sm pri" type="button" data-pair="' + b + '">연결 코드 만들기</button></div>'
         + ds.map(function (d) {
           var stale = !d.seen || now - d.seen > STALE_MS;
           return '<div class="dev"><b>' + esc(d.label) + '</b><span class="mut">' + md(kd(d.at)).replace(/ \(.\)/, "") + ' 연결</span><span class="' + (stale ? "dv bad" : "mut") + '">' + ago(d.seen) + '</span><button class="btn sm danger" type="button" data-off="' + esc(d.id) + '">연결 해제</button></div>';
