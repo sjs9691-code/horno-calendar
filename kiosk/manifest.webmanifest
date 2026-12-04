@@ -1,0 +1,17 @@
+{
+  "name": "오르노 출퇴근",
+  "short_name": "오르노 출퇴근",
+  "description": "오르노 매장 출퇴근 기록",
+  "lang": "ko",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#faf7f4",
+  "theme_color": "#c8321e",
+  "icons": [
+    { "src": "../icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "../icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "../icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>오르노 출퇴근</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#c8321e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="오르노 출퇴근">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="kiosk.css">
+</head>
+<body>
+
+<!-- ① 연결 전 -->
+<main class="scr pair" id="pair" hidden>
+  <div class="pbox">
+    <p class="eyebrow">오르노 출퇴근</p>
+    <h1>매장 기기 연결</h1>
+    <form id="pform" novalidate>
+      <label for="pcode">본사에서 받은 6자리 코드</label>
+      <input id="pcode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="000000" required>
+      <p class="err" id="perr" role="alert"></p>
+      <button class="big pri" type="submit">연결하기</button>
+    </form>
+    <p class="hint">코드는 10분 동안만 쓸 수 있어요. 시간이 지났으면 본사에 새 코드를 받아 주세요.</p>
+  </div>
+  <div class="pbox" id="pdone" hidden>
+    <p class="eyebrow">연결됐어요</p>
+    <h1 id="pdt">합정점 출퇴근 기기</h1>
+    <ol class="steps">
+      <li><b>카메라 허용</b><span>아래 버튼을 누르고 ‘허용’을 눌러 주세요. 직원이 처음 찍을 때 묻지 않게 미리 받아 둬요.</span></li>
+      <li><b>홈 화면에 추가</b><span>브라우저 메뉴(⋮ 또는 공유 버튼)에서 ‘홈 화면에 추가’를 누르면 앱처럼 전체 화면으로 열려요.</span></li>
+      <li><b>충전기에 꽂아 두기</b><span>이 화면은 꺼지지 않게 켜 둬요.</span></li>
+    </ol>
+    <p class="err" id="pcamerr" role="alert"></p>
+    <button class="big pri" id="pcam" type="button">카메라 허용하기</button>
+    <button class="big ghost" id="pstart" type="button">시작하기</button>
+  </div>
+</main>
+
+<!-- ② 명단 -->
+<div class="scr main" id="main" hidden>
+  <header class="band">
+    <div class="who" id="brand" title="3초 누르면 기기 메뉴">
+      <span class="eyebrow">오르노 출퇴근</span>
+      <strong id="bname">지점</strong>
+    </div>
+    <div class="clock" aria-live="off"><b id="clk">--:--</b><span id="cdate"></span></div>
+  </header>
+  <p class="offbar" id="offbar" role="status" hidden></p>
+  <main class="lists">
+    <section aria-labelledby="h-in">
+      <h2 id="h-in">출근하기 <small id="n-in"></small></h2>
+      <div class="grid" id="g-in"></div>
+    </section>
+    <section aria-labelledby="h-on" id="s-on">
+      <h2 id="h-on">근무 중 <small>퇴근할 때 이름을 누르세요</small></h2>
+      <div class="grid" id="g-on"></div>
+    </section>
+    <p class="empty" id="empty" hidden>아직 직원 명단이 없어요.<br>본사에서 명단을 넣으면 여기에 나타나요.</p>
+  </main>
+</div>
+
+<!-- ③ 확인 -->
+<div class="scr confirm" id="confirm" role="dialog" aria-modal="true" aria-labelledby="cname" hidden>
+  <button class="back" id="cback" type="button">← 돌아가기</button>
+  <div class="cbody">
+    <h2 id="cname">이름</h2>
+    <p class="cstate" id="cstate"></p>
+    <button class="big act" id="cmain" type="button">출근 찍기</button>
+    <button class="big ghost" id="calt" type="button">퇴근 찍기</button>
+    <p class="hint">누르면 3초 뒤에 사진을 찍어요</p>
+  </div>
+</div>
+
+<!-- ④ 촬영 -->
+<div class="scr cam" id="cam" hidden>
+  <video id="vid" playsinline muted autoplay></video>
+  <div class="frame" aria-hidden="true"></div>
+  <p class="ctop" id="ctop"></p>
+  <b class="count" id="count" aria-live="assertive"></b>
+  <p class="cmsg" id="cmsg" role="status"></p>
+  <div class="flash" id="flash"></div>
+</div>
+
+<!-- ⑤ 완료 -->
+<div class="scr done" id="done" role="status" aria-live="assertive" hidden>
+  <svg class="ok" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22"/><path d="M14 25l7 7 13-15"/></svg>
+  <p class="dname" id="dname"></p>
+  <p class="dwhat"><span id="dkind"></span> <b id="dtime"></b></p>
+  <p class="dsub" id="dsub"></p>
+  <button class="big line" id="dundo" type="button">잘못 찍었어요</button>
+</div>
+
+<!-- 알림 -->
+<div class="scr msg" id="msg" role="alertdialog" aria-modal="true" aria-labelledby="mtext" hidden>
+  <div class="mbox"><p id="mtext"></p><button class="big pri" id="mok" type="button">확인</button></div>
+</div>
+
+<!-- 기기 메뉴 (지점 이름 3초 누르기) -->
+<div class="scr msg" id="menu" role="dialog" aria-modal="true" aria-labelledby="mtitle" hidden>
+  <div class="mbox">
+    <h2 id="mtitle">기기 메뉴</h2>
+    <button class="big ghost" type="button" data-m="reload">새로고침</button>
+    <button class="big ghost" type="button" data-m="cam">카메라 확인</button>
+    <button class="big ghost danger" type="button" data-m="unpair">이 기기 연결 해제</button>
+    <button class="big pri" type="button" data-m="close">닫기</button>
+  </div>
+</div>
+
+<noscript><p style="padding:16px">이 화면은 자바스크립트가 필요해요.</p></noscript>
+<script src="kiosk.js"></script>
+</body>
+</html>
