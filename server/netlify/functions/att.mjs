@@ -16,7 +16,7 @@ export const config = { path: "/att" };
 
 const ORIGINS = new Set(["https://sjs9691-code.github.io"]);
 const ADMIN_MS = 7 * 864e5, MAX_FAIL = 10, LOCK_MS = 15 * 60e3, PAIR_MS = 10 * 60e3, UNDO_MS = 2 * 60e3;
-const PHOTO_MAX = 200_000, OFFLINE_BACK = 24 * 3600e3, OFFLINE_AHEAD = 5 * 60e3, ENROLL_MS = 15 * 60e3;
+const PHOTO_MAX = 200_000, OFFLINE_BACK = 24 * 3600e3, OFFLINE_AHEAD = 5 * 60e3, ENROLL_MS = 15 * 60e3, LIVE_MIN = 0.5;
 
 class HttpError extends Error { constructor(status, msg, extra) { super(msg); this.status = status; this.extra = extra; } }
 const fail = (status, msg, extra) => { throw new HttpError(status, msg, extra); };
@@ -111,47 +111,58 @@ async function roster(att, b, now) {
 
 /* ---------- 얼굴 ---------- */
 const needKey = key => key || fail(503, "얼굴 인식 설정이 아직 안 됐어요. 본사에 알려 주세요.");
+/* 깨진 템플릿 하나(키 교체·손상)가 지점 전체를 막지 않게, 하나씩 열고 실패한 것은 건너뛴다 */
 async function loadTemplates(att, key, staffList) {
   const got = await Promise.all(staffList.map(s => att.get("face/" + s.id, { type: "json" })));
   const out = [];
   got.forEach((sealed, i) => {
     if (!sealed) return;
-    const o = open(sealed, key);
-    out.push({ staff: staffList[i].id, samples: o.samples.map(decodeDesc).filter(Boolean) });
+    try {
+      const samples = (open(sealed, key).samples || []).map(decodeDesc).filter(Boolean);
+      if (samples.length) out.push({ staff: staffList[i].id, samples });
+    } catch { console.error("얼굴 템플릿을 열지 못함:", staffList[i].id); }
   });
   return out;
 }
-/* 불일치 시도: 출퇴근으로 기록하지 않고 사진과 함께 따로 남긴다 (대리 출근 시도 확인용) */
+/* 불일치 시도: 출퇴근으로 기록하지 않고 사진과 함께 따로 남긴다 (대리 출근 시도 확인용)
+   같은 요청(q)을 다시 보내면(오프라인 재전송 등 시각이 달라도) 한 번만 남긴다 */
 async function saveFail(att, dev, { t, kind, off, q, m, live, buf }, now) {
-  const tail = `${dev.b}/${t36(t)}_${kind}_${q6(q)}`, key = `fail/${kstDate(t)}/${tail}`;
-  if (await att.get(key, { type: "json" })) return; // 같은 요청을 다시 보낸 경우
-  await att.set(`fph/${kstDate(t)}/${tail}`, buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length));
-  await att.setJSON(key, { t, kind, guess: m.staff, score: m.score, gap: m.gap, ...live, dev: dev.id, off, at: now });
+  const qq = q6(q), dir = `${kstDate(t)}/${dev.b}/`;
+  if ((await att.list({ prefix: "fail/" + dir })).blobs.some(x => x.key.endsWith("_" + qq))) return;
+  const tail = `${dir}${t36(t)}_${kind}_${qq}`;
+  await att.set("fph/" + tail, buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length));
+  await att.setJSON("fail/" + tail, { t, kind, guess: m.staff, score: m.score, gap: m.gap, ...live, dev: dev.id, off, at: now });
 }
+/* 점장 번호 확인. 동시에 몰아서 보내도 막히게, 시도 키를 먼저 쓰고 센 다음 비교한다(맞으면 그 키는 지운다). */
 async function checkPin(att, dev, pin, secret, now) {
-  const prefix = `try/pinbad/${dev.id}/${Math.floor(now / LOCK_MS)}/`;
-  if ((await att.list({ prefix })).blobs.length >= MAX_FAIL) fail(429, "점장 번호를 여러 번 틀렸어요. 15분 뒤에 다시 해 주세요.");
   const c = await att.get("bcfg/" + dev.b, { type: "json" });
   if (!c || !c.pin) fail(403, "본사에서 이 지점 점장 번호를 아직 정하지 않았어요.");
-  if (!same(c.pin, hmac(secret, `pin:${dev.b}:${String(pin || "")}`).toString("hex"))) {
-    await att.setJSON(prefix + randomBytes(6).toString("hex"), now);
-    fail(401, "점장 번호가 맞지 않아요.");
-  }
+  const prefix = `try/pin/${dev.id}/${Math.floor(now / LOCK_MS)}/`, mine = prefix + randomBytes(6).toString("hex");
+  await att.setJSON(mine, now);
+  if ((await att.list({ prefix })).blobs.length > MAX_FAIL) fail(429, "점장 번호를 여러 번 틀렸어요. 15분 뒤에 다시 해 주세요.");
+  if (!same(c.pin, hmac(secret, `pin:${dev.b}:${String(pin || "")}`).toString("hex"))) fail(401, "점장 번호가 맞지 않아요.");
+  await att.delete(mine);
+  return c.pin;
+}
+/* 등록 권한(15분): 이 기기 + 지금 점장 번호에 묶는다. 본사가 번호를 바꾸면 바로 무효 */
+async function enrollOk(att, dev, et, secret, now) {
+  const e = unsign(secret, et);
+  if (!(e && e.r === "e" && e.d === dev.id && e.exp > now)) return false;
+  const c = await att.get("bcfg/" + dev.b, { type: "json" });
+  return !!(c && c.pin && e.p === c.pin.slice(0, 16));
 }
 async function faceList(att, dev, body, now, secret) {
   let et = body.et;
-  const e = unsign(secret, et);
-  if (!(e && e.r === "e" && e.d === dev.id && e.exp > now)) {
-    await checkPin(att, dev, body.pin, secret, now);
-    et = sign(secret, { r: "e", d: dev.id, exp: now + ENROLL_MS });
+  if (!(await enrollOk(att, dev, et, secret, now))) {
+    const pinH = await checkPin(att, dev, body.pin, secret, now);
+    et = sign(secret, { r: "e", d: dev.id, p: pinH.slice(0, 16), exp: now + ENROLL_MS });
   }
   const staff = (await withFace(att, (await getStaff(att)).filter(s => s.b === dev.b && s.on))).sort(byName);
   return { et, staff: staff.map(s => ({ id: s.id, name: s.name, fc: s.fc, nf: !!s.nf })) };
 }
 async function faceEnroll(att, dev, body, now, secret, key) {
   needKey(key);
-  const e = unsign(secret, body.et);
-  if (!(e && e.r === "e" && e.d === dev.id && e.exp > now)) fail(401, "점장 번호를 다시 넣어 주세요.", { code: "pin" });
+  if (!(await enrollOk(att, dev, body.et, secret, now))) fail(401, "점장 번호를 다시 넣어 주세요.", { code: "pin" });
   const list = await getStaff(att);
   const staff = list.find(s => s.id === body.staff && s.b === dev.b && s.on);
   if (!staff) fail(400, "이 지점 직원이 아니에요.");
@@ -200,6 +211,8 @@ async function punch(att, dev, body, now, key) {
   if (body.desc != null) {
     needKey(key);
     const desc = decodeDesc(body.desc) || fail(400, "얼굴 정보를 읽지 못했어요. 다시 해 주세요.");
+    // 가짜 얼굴·살아 있는 얼굴 판별은 기기에서 하지만, 서버도 최소값을 본다(기기 기준 0.6보다 조금 낮게)
+    if (!(Number(body.real) >= LIVE_MIN) || !(Number(body.live) >= LIVE_MIN)) fail(400, "얼굴 확인 조건이 맞지 않아요. 화면 정면을 보고 다시 해 주세요.", { code: "live" });
     const templates = await loadTemplates(att, key, list.filter(s => s.b === dev.b && s.on && !s.nf));
     if (!templates.length) fail(403, "이 지점에 얼굴을 등록한 직원이 없어요. 점장님께 말씀해 주세요.", { code: "noface" });
     const m = bestMatch(desc, templates), live = { real: num(body.real), live: num(body.live) };

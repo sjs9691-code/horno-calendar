@@ -4,6 +4,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 
 export const MATCH = { order: 2, multiplier: 25, min: 0.2, max: 0.8 };
 export const THRESH = 0.5;        // 이 이상이어야 같은 사람
+export const SOLO = 0.55;         // 비교할 다른 직원이 없을 때(등록자 1명)는 2등 차이 규칙이 의미 없으니 기준을 올린다
 export const GAP = 0.03;          // 1등과 2등(다른 직원)의 차이가 이 이상이어야 인정
 export const ENROLL_SELF = 0.6;   // 등록 샘플끼리 이 이상 닮아야 함
 export const ENROLL_OTHER = 0.5;  // 같은 지점 다른 직원과 이 이상 닮으면 등록 거절
@@ -25,7 +26,8 @@ export function bestMatch(desc, templates) {
     .sort((x, y) => y.score - x.score);
   if (!scored.length) return { ok: false, staff: null, score: 0, second: 0, gap: 0 };
   const [best, next] = scored, second = next ? next.score : 0, gap = Math.round(100 * (best.score - second)) / 100;
-  return { ok: best.score >= THRESH && gap >= GAP, staff: best.staff, score: best.score, second, gap };
+  const ok = next ? best.score >= THRESH && gap >= GAP : best.score >= SOLO;
+  return { ok, staff: best.staff, score: best.score, second, gap };
 }
 
 export const encodeDesc = arr => Buffer.from(new Float32Array(arr).buffer).toString("base64");

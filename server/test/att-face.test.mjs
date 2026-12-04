@@ -174,6 +174,52 @@ test("본사: punch.info로 일치도, 직원 목록에 fc, 특징값은 어디�
   assert.equal(dev.body.pins.hapjeong, true);
 });
 
+test("리뷰: 점장 번호를 동시에 몰아서 보내도 10번 넘게는 비교하지 않음", async () => {
+  const s = await setup();
+  const rs = await Promise.all(Array.from({ length: 40 }, (_, i) => call("face.list", { pin: String(1000 + i) }, s.kt)));
+  assert.ok(rs.filter(r => r.status === 401).length <= 10, "비교까지 간 시도는 10번 이하");
+  assert.ok(rs.filter(r => r.status === 429).length >= 30);
+});
+
+test("리뷰: 점장 번호를 바꾸면 이미 받은 등록 권한은 바로 무효", async () => {
+  const s = await setup();
+  const et = (await call("face.list", { pin: "2468" }, s.kt)).body.et;
+  await call("pin.set", { b: "hapjeong", pin: "135790" }, s.at);
+  const r = await call("face.enroll", { et, staff: s.kim, samples: [near(A, 0.01, 1), near(A, 0.01, 2)] }, s.kt);
+  assert.equal(r.status, 401); assert.equal(r.body.code, "pin");
+  assert.equal((await call("face.list", { et }, s.kt)).status, 401, "옛 권한으로 목록도 못 봄(번호 필요)");
+});
+
+test("리뷰: 등록자가 1명뿐이면 기준을 0.55로 올림", async () => {
+  const s = await setup();
+  const et = (await call("face.list", { pin: "2468" }, s.kt)).body.et;
+  await call("face.enroll", { et, staff: s.kim, samples: [near(A, 0.01, 1), near(A, 0.01, 2)] }, s.kt);
+  // A와의 유사도가 0.52(0.5 이상, 0.55 미만)인 얼굴 → 등록자 1명일 때는 차단
+  const weak = encodeDesc(vec(i => A(i) + (i % 2 ? -0.305 : 0.305)));
+  const r = await facePunch(s.kt, "in", weak);
+  assert.equal(r.status, 403); assert.equal(r.body.code, "nomatch");
+  assert.equal((await facePunch(s.kt, "in", near(A, 0.05))).status, 200);
+});
+
+test("리뷰: 깨진 템플릿 하나는 건너뛰고 나머지로 계속 인식", async () => {
+  const s = await enrolled();
+  att.m.set("face/" + s.lee, JSON.stringify({ v: 1, d: Buffer.alloc(60, 1).toString("base64") }));
+  const r = await facePunch(s.kt, "in", near(A, 0.05));
+  assert.equal(r.status, 200); assert.equal(r.body.name, "김민지");
+});
+
+test("리뷰: 서버도 가짜·살아 있는 얼굴 점수 최소값을 확인, 같은 요청의 불일치 기록은 한 번만", async () => {
+  const s = await enrolled();
+  const lowLive = await call("punch", { kind: "in", desc: near(A, 0.05), photo: JPEG, q: q(), real: 0.9, live: 0.2 }, s.kt);
+  assert.equal(lowLive.status, 400); assert.equal(lowLive.body.code, "live");
+  assert.equal((await call("punch", { kind: "in", desc: near(A, 0.05), photo: JPEG, q: q() }, s.kt)).status, 400, "점수 없이 보내면 거절");
+  const qq = q();
+  await call("punch", { kind: "in", desc: STRANGER, photo: JPEG, q: qq, real: 0.9, live: 0.9 }, s.kt);
+  clock += 30e3;
+  await call("punch", { kind: "in", desc: STRANGER, photo: JPEG, q: qq, real: 0.9, live: 0.9, dt: clock - 10e3 }, s.kt);
+  assert.equal([...att.m.keys()].filter(k => k.startsWith("fail/")).length, 1);
+});
+
 test("FACE_KEY가 없으면 얼굴 기능은 503", async () => {
   const s = await setup();
   const et = (await call("face.list", { pin: "2468" }, s.kt, null)).body.et;

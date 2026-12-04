@@ -43,7 +43,10 @@
   function show(id) { SCREENS.forEach(function (s) { if (s !== "main") $(s).hidden = s !== id; }); $("main").hidden = !S || id === "pair"; $("pair").hidden = id !== "pair"; }
   var idleT = 0;
   function idle(ms) { clearTimeout(idleT); if (ms) idleT = setTimeout(home, ms); }
-  function home() { idle(0); stopScan(); closeCam(); busy = false; show("main"); render(); }
+  function home() { idle(0); attempt++; stopScan(); closeCam(); busy = false; show("main"); render(); }
+  /* 촬영 시도 번호: 취소(home)하면 올라가서, 카메라·모델이 늦게 준비돼도 지난 시도는 이어서 찍지 않는다 */
+  var attempt = 0;
+  function stale(my) { if (my === attempt) return false; if ($("cam").hidden) closeCam(); return true; }
   /* 알림·선택 창. btns: [{label, fn, pri}] (없으면 [확인]) */
   function ask(text, btns) {
     $("mtext").textContent = text;
@@ -219,12 +222,17 @@
     $("ctop").textContent = (kind === "in" ? "출근" : "퇴근") + " · 화면을 봐 주세요";
     $("count").textContent = ""; setMsg(human ? "확인하는 중…" : "얼굴 인식 준비 중…");
     show("cam");
-    Promise.all([openCam(), loadHuman()]).then(function () { setMsg("확인하는 중…"); return scan(true); }).then(function (res) {
+    var my = ++attempt;
+    Promise.all([openCam(), loadHuman()]).then(function () {
+      if (stale(my)) throw new Error("stop");
+      setMsg("확인하는 중…"); return scan(true);
+    }).then(function (res) {
+      if (stale(my)) throw new Error("stop");
       flash(); closeCam(); setMsg("기록하는 중…");
       send(kind, res, false);
-    }, function (e) {
+    }).catch(function (e) {
+      if (stale(my) || e.message === "stop") return;
       closeCam(); busy = false;
-      if (e.message === "stop") return;
       if (e.message === "timeout") alertBox("얼굴을 확인하지 못했어요.\n밝은 곳에서 화면 정면을 보고 다시 해 주세요.");
       else alertBox(camHelp(e));
     });
@@ -397,17 +405,20 @@
     busy = true; idle(0);
     $("ctop").textContent = s.name + " 님 얼굴 등록 · 정면을 봐 주세요";
     setMsg(human ? "확인하는 중…" : "얼굴 인식 준비 중…"); show("cam");
-    var samples = [];
+    var samples = [], my = ++attempt;
     Promise.all([openCam(), loadHuman()]).then(function () {
+      if (stale(my)) throw new Error("stop");
       return (function take() {
         setMsg("찍는 중 " + (samples.length + 1) + " / " + TH.samples);
         return scan(false).then(function (res) {
+          if (stale(my)) throw new Error("stop");
           samples.push(b64f(res.desc)); flash();
           if (samples.length >= TH.samples) return null;
           return new Promise(function (ok) { setTimeout(ok, TH.gapMs); }).then(take);
         });
       })();
     }).then(function () {
+      if (stale(my)) throw new Error("stop");
       closeCam(); setMsg("저장하는 중…");
       return api("face.enroll", { et: ET, staff: s.id, samples: samples }).then(function () {
         busy = false; tone(988, 0.08); tone(1318, 0.12, 0.09);
@@ -417,9 +428,9 @@
         if (e.code === "pin") return alertBox("시간이 지났어요. 점장 번호를 다시 넣어 주세요.", openEnroll);
         ask(e.message, [{ label: "다시 찍기", pri: true, fn: function () { enroll(s); } }, { label: "목록으로", fn: refreshEnroll }]);
       });
-    }, function (e) {
+    }).catch(function (e) {
+      if (stale(my) || e.message === "stop") return;
       closeCam(); busy = false;
-      if (e.message === "stop") return;
       if (e.message === "timeout") ask("얼굴을 확인하지 못했어요. 밝은 곳에서 정면을 보고 다시 해 주세요.", [{ label: "다시 찍기", pri: true, fn: function () { enroll(s); } }, { label: "목록으로", fn: refreshEnroll }]);
       else alertBox(camHelp(e), refreshEnroll);
     });
@@ -427,8 +438,9 @@
 
   /* ---------- 연결 ---------- */
   function unpair(why) {
-    S = null; R = null; ET = null; localStorage.removeItem(KEY); localStorage.removeItem(KEY + ".r");
-    stopScan(); closeCam(); busy = false;
+    // 보관 중이던 기록(사진·얼굴 특징값)도 함께 지운다. 연결이 끊긴 기기는 어차피 보낼 수 없다.
+    S = null; R = null; ET = null; Q = []; localStorage.removeItem(KEY); localStorage.removeItem(KEY + ".r"); localStorage.removeItem(QKEY);
+    attempt++; stopScan(); closeCam(); busy = false;
     show("pair"); $("pfirst").hidden = false; $("pdone").hidden = true;
     $("perr").textContent = why || ""; $("pcode").value = "";
   }
