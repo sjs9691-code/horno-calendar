@@ -159,6 +159,7 @@ details.gone summary{cursor:pointer;color:var(--mut);padding:8px 4px}
 /* 대화상자 */
 .dlg{border:0;padding:0;background:var(--bg);color:var(--ink);border-radius:14px;width:min(560px,calc(100vw - 24px));max-height:min(88vh,820px);box-shadow:0 18px 48px rgba(0,0,0,.28);overflow:hidden}
 .dlg[open]{display:flex;flex-direction:column}
+.dlg:focus{outline:0}
 .dlg::backdrop{background:rgba(20,12,8,.5)}
 .dlg-top{display:flex;align-items:center;gap:8px;padding:10px 8px 6px 20px;border-bottom:1px solid var(--line)}
 .dlg-top h2{font-size:18px;margin-right:auto;letter-spacing:-.01em}

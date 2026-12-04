@@ -92,8 +92,10 @@ const pubShift = s => ({ staff: s.staff, b: s.b, date: s.date, st: s.st, min: s.
 async function roster(att, b, now) {
   const today = kstDate(now), y = addDays(today, -1);
   const [staff, { eff }] = await Promise.all([getStaff(att), effective(att, { dates: [y, today], months: [kstMonth(now), y.slice(0, 7)], b })]);
-  const w = working(pairShifts(eff, now));
-  return { b, branch: BR[b], now, staff: staff.filter(s => s.b === b && s.on).sort(byName).map(s => ({ id: s.id, name: s.name, since: w.get(s.id) ?? null })) };
+  const shifts = pairShifts(eff, now), w = working(shifts);
+  const left = new Map(); // 오늘 퇴근한 사람: 마지막 퇴근 시각 ("출근 전" 대신 "14:10 퇴근"으로 보여 준다)
+  for (const s of shifts) if (s.out && kstDate(s.out.t) === today) left.set(s.staff, s.out.t);
+  return { b, branch: BR[b], now, staff: staff.filter(s => s.b === b && s.on).sort(byName).map(s => ({ id: s.id, name: s.name, since: w.get(s.id) ?? null, left: w.has(s.id) ? null : left.get(s.id) ?? null })) };
 }
 
 /* ---------- 매장 기기 ---------- */

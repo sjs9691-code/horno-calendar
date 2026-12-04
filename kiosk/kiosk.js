@@ -80,8 +80,8 @@
     // 서버 명단에 아직 못 보낸 기록을 덧씌워 보여준다
     if (!R) return [];
     var map = {};
-    R.staff.forEach(function (s) { map[s.id] = { id: s.id, name: s.name, since: s.since, q: false }; });
-    Q.forEach(function (it) { var s = map[it.staff]; if (s) { s.since = it.kind === "in" ? it.dt : null; s.q = true; } });
+    R.staff.forEach(function (s) { map[s.id] = { id: s.id, name: s.name, since: s.since, left: s.left || null, q: false }; });
+    Q.forEach(function (it) { var s = map[it.staff]; if (s) { s.since = it.kind === "in" ? it.dt : null; s.left = it.kind === "out" ? it.dt : null; s.q = true; } });
     return R.staff.map(function (s) { return map[s.id]; });
   }
   function render() {
@@ -104,7 +104,7 @@
     b.type = "button"; b.className = "card" + (s.since ? " on" : "") + (s.q ? " q" : ""); b.dataset.id = s.id;
     var n = document.createElement("b"); n.textContent = s.name; b.appendChild(n);
     var sub = document.createElement("span"); sub.dataset.since = s.since || ""; b.appendChild(sub);
-    if (!s.since) sub.textContent = "출근 전";
+    if (!s.since) sub.textContent = s.left ? hm(s.left) + " 퇴근" : "출근 전";
     b.addEventListener("click", function () { pick(s.id); });
     return b;
   }

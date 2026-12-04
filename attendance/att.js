@@ -109,7 +109,7 @@
     ev.stopPropagation();
     getPhoto(img.dataset.ph).then(function (src) {
       var big = new Image(); big.src = src; big.alt = img.dataset.cap + " 사진";
-      $("pvb").replaceChildren(big); $("pvt").textContent = img.dataset.cap; $("pv").showModal();
+      $("pvb").replaceChildren(big); $("pvt").textContent = img.dataset.cap; $("pv").showModal(); $("pv").focus();
     }, oops);
   });
 
@@ -323,7 +323,7 @@
       }).join("") + "</ul></div>";
       $("dayc").innerHTML = html;
       hydrate($("dayc"));
-      if (!$("day").open) $("day").showModal();
+      if (!$("day").open) { $("day").showModal(); $("day").focus(); }
     }).catch(oops);
   }
   $("dayc").addEventListener("click", function (ev) {
@@ -418,7 +418,7 @@
       if (!left) clearInterval(pcT);
     };
     tick(); pcT = setInterval(tick, 1000);
-    $("pc").showModal();
+    $("pc").showModal(); $("pc").focus();
   }
   $("pc").addEventListener("close", function () { clearInterval(pcT); loadDevices().catch(oops); });
 

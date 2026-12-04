@@ -115,6 +115,8 @@ test("명단 → 출근 → 근무 중 → 3분 안 중복 409 → 퇴근하면 
   r = await call("punch", { staff: kim.id, kind: "out", photo: JPEG, q: "q3cccccc" }, kt);
   assert.equal(r.body.min, 9 * 60 + 2);
   assert.equal(r.body.roster.staff.find(s => s.id === kim.id).since, null);
+  assert.equal(r.body.roster.staff.find(s => s.id === kim.id).left, clock, "오늘 퇴근 시각");
+  assert.equal(r.body.roster.staff.find(s => s.name === "이수현").left, null);
 });
 
 test("같은 요청 재전송은 1건만 저장", async () => {
