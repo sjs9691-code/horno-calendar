@@ -32,9 +32,11 @@ async function kiosk(at, b = "hapjeong") {
   const { body: { code } } = await call("pair.new", { b }, at);
   return (await call("pair", { code, label: "카운터 폰" })).body.token;
 }
+/* 이름(사진) 방식 흐름 테스트용: 얼굴 인식 제외(nf) 직원으로 만든다 */
 async function setup() {
   const at = await admin();
-  const r = await call("staff.add", { b: "hapjeong", names: ["김민지", "이수현", "김민지"] }, at);
+  let r = await call("staff.add", { b: "hapjeong", names: ["김민지", "이수현", "김민지"] }, at);
+  for (const s of r.body.staff) r = await call("staff.save", { id: s.id, b: s.b, name: s.name, nf: true }, at);
   const kt = await kiosk(at);
   return { at, kt, staff: r.body.staff };
 }

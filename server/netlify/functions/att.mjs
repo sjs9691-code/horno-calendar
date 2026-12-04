@@ -2,21 +2,26 @@
 // 매장 기기(kiosk): 연결 코드로 한 번 연결 → 명단 보기, 사진 찍어 출퇴근, 2분 안 바로 취소
 // 본사 관리자: 캘린더 관리자 코드로 로그인 → 오늘·월별·확인할 것·사진·직원·기기·수정
 // 캘린더의 열린 모드(config.open)는 여기 적용하지 않는다. 사진과 근태 기록은 항상 로그인해야 본다.
+// 얼굴 인식: 매장 기기가 특징값을 보내면 서버가 같은 지점 직원과 비교해 누구인지 찾는다. 다르면 막는다.
+//   특징값은 FACE_KEY로 암호화해 face/<직원id>에 두고, 어느 화면에도 내려보내지 않는다.
 import { getStore } from "@netlify/blobs";
 import { createHmac, createHash, timingSafeEqual, randomBytes, randomInt } from "node:crypto";
 import {
   BR, BIDS, kstDate, kstMonth, addDays, prevMonth, nextMonth, DATE_RE, MONTH_RE, STAFF_RE,
   q6, leafOf, parseLeaf, punchKey, photoKey, parseKey, applyFixes, pairShifts, isDup, working
 } from "../lib/att-core.mjs";
+import { bestMatch, similarity, decodeDesc, encodeDesc, seal, open, keyFrom, ENROLL_SELF, ENROLL_OTHER } from "../lib/face.mjs";
 
 export const config = { path: "/att" };
 
 const ORIGINS = new Set(["https://sjs9691-code.github.io"]);
 const ADMIN_MS = 7 * 864e5, MAX_FAIL = 10, LOCK_MS = 15 * 60e3, PAIR_MS = 10 * 60e3, UNDO_MS = 2 * 60e3;
-const PHOTO_MAX = 200_000, OFFLINE_BACK = 24 * 3600e3, OFFLINE_AHEAD = 5 * 60e3;
+const PHOTO_MAX = 200_000, OFFLINE_BACK = 24 * 3600e3, OFFLINE_AHEAD = 5 * 60e3, ENROLL_MS = 15 * 60e3;
 
-class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
-const fail = (status, msg) => { throw new HttpError(status, msg); };
+class HttpError extends Error { constructor(status, msg, extra) { super(msg); this.status = status; this.extra = extra; } }
+const fail = (status, msg, extra) => { throw new HttpError(status, msg, extra); };
+const num = v => (Number.isFinite(Number(v)) ? Math.round(100 * Number(v)) / 100 : null);
+const t36 = t => Math.floor(t).toString(36).padStart(9, "0");
 
 function headers(req) {
   const o = req.headers.get("origin") || "";
@@ -63,12 +68,18 @@ async function throttle(att, ip, kind, now) {
 
 /* ---------- 읽기 ---------- */
 const getStaff = async att => (await att.get("staff", { type: "json" })) || [];
+/* 본사 화면용: 얼굴 등록 여부(fc)만 붙인다. 특징값 자체는 절대 붙이지 않는다. */
+async function withFace(att, list) {
+  const { blobs } = await att.list({ prefix: "face/" });
+  const has = new Set(blobs.map(x => x.key.slice(5)));
+  return list.map(s => ({ ...s, fc: has.has(s.id) }));
+}
 async function listPunches(att, prefix) {
   const { blobs } = await att.list({ prefix });
   const out = [];
   for (const { key } of blobs) {
     const k = parseKey(key);
-    if (k) out.push({ id: k.leaf, b: k.b, staff: k.staff, kind: k.kind, t: k.t, off: k.off, q: k.q, ph: photoKey(k.b, k.leaf) });
+    if (k) out.push({ id: k.leaf, b: k.b, staff: k.staff, kind: k.kind, t: k.t, off: k.off, face: k.face, q: k.q, ph: photoKey(k.b, k.leaf) });
   }
   return out;
 }
@@ -86,7 +97,7 @@ async function effective(att, { dates = [], monthPrefix, months, b }) {
   const fixes = await listFixes(att, months, b);
   return { raw, fixes, eff: applyFixes(raw, fixes) };
 }
-const pub = p => p && { id: p.id, t: p.t, kind: p.kind, off: !!p.off, ph: p.ph || null, fix: p.fix || null, note: p.note || "", moved: !!p.moved, from: p.from ?? null };
+const pub = p => p && { id: p.id, t: p.t, kind: p.kind, off: !!p.off, face: !!p.face, ph: p.ph || null, fix: p.fix || null, note: p.note || "", moved: !!p.moved, from: p.from ?? null };
 const pubShift = s => ({ staff: s.staff, b: s.b, date: s.date, st: s.st, min: s.min, in: pub(s.in), out: pub(s.out) });
 
 async function roster(att, b, now) {
@@ -95,7 +106,68 @@ async function roster(att, b, now) {
   const shifts = pairShifts(eff, now), w = working(shifts);
   const left = new Map(); // 오늘 퇴근한 사람: 마지막 퇴근 시각 ("출근 전" 대신 "14:10 퇴근"으로 보여 준다)
   for (const s of shifts) if (s.out && kstDate(s.out.t) === today) left.set(s.staff, s.out.t);
-  return { b, branch: BR[b], now, staff: staff.filter(s => s.b === b && s.on).sort(byName).map(s => ({ id: s.id, name: s.name, since: w.get(s.id) ?? null, left: w.has(s.id) ? null : left.get(s.id) ?? null })) };
+  return { b, branch: BR[b], now, staff: staff.filter(s => s.b === b && s.on).sort(byName).map(s => ({ id: s.id, name: s.name, since: w.get(s.id) ?? null, left: w.has(s.id) ? null : left.get(s.id) ?? null, nf: !!s.nf })) };
+}
+
+/* ---------- 얼굴 ---------- */
+const needKey = key => key || fail(503, "얼굴 인식 설정이 아직 안 됐어요. 본사에 알려 주세요.");
+async function loadTemplates(att, key, staffList) {
+  const got = await Promise.all(staffList.map(s => att.get("face/" + s.id, { type: "json" })));
+  const out = [];
+  got.forEach((sealed, i) => {
+    if (!sealed) return;
+    const o = open(sealed, key);
+    out.push({ staff: staffList[i].id, samples: o.samples.map(decodeDesc).filter(Boolean) });
+  });
+  return out;
+}
+/* 불일치 시도: 출퇴근으로 기록하지 않고 사진과 함께 따로 남긴다 (대리 출근 시도 확인용) */
+async function saveFail(att, dev, { t, kind, off, q, m, live, buf }, now) {
+  const tail = `${dev.b}/${t36(t)}_${kind}_${q6(q)}`, key = `fail/${kstDate(t)}/${tail}`;
+  if (await att.get(key, { type: "json" })) return; // 같은 요청을 다시 보낸 경우
+  await att.set(`fph/${kstDate(t)}/${tail}`, buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length));
+  await att.setJSON(key, { t, kind, guess: m.staff, score: m.score, gap: m.gap, ...live, dev: dev.id, off, at: now });
+}
+async function checkPin(att, dev, pin, secret, now) {
+  const prefix = `try/pinbad/${dev.id}/${Math.floor(now / LOCK_MS)}/`;
+  if ((await att.list({ prefix })).blobs.length >= MAX_FAIL) fail(429, "점장 번호를 여러 번 틀렸어요. 15분 뒤에 다시 해 주세요.");
+  const c = await att.get("bcfg/" + dev.b, { type: "json" });
+  if (!c || !c.pin) fail(403, "본사에서 이 지점 점장 번호를 아직 정하지 않았어요.");
+  if (!same(c.pin, hmac(secret, `pin:${dev.b}:${String(pin || "")}`).toString("hex"))) {
+    await att.setJSON(prefix + randomBytes(6).toString("hex"), now);
+    fail(401, "점장 번호가 맞지 않아요.");
+  }
+}
+async function faceList(att, dev, body, now, secret) {
+  let et = body.et;
+  const e = unsign(secret, et);
+  if (!(e && e.r === "e" && e.d === dev.id && e.exp > now)) {
+    await checkPin(att, dev, body.pin, secret, now);
+    et = sign(secret, { r: "e", d: dev.id, exp: now + ENROLL_MS });
+  }
+  const staff = (await withFace(att, (await getStaff(att)).filter(s => s.b === dev.b && s.on))).sort(byName);
+  return { et, staff: staff.map(s => ({ id: s.id, name: s.name, fc: s.fc, nf: !!s.nf })) };
+}
+async function faceEnroll(att, dev, body, now, secret, key) {
+  needKey(key);
+  const e = unsign(secret, body.et);
+  if (!(e && e.r === "e" && e.d === dev.id && e.exp > now)) fail(401, "점장 번호를 다시 넣어 주세요.", { code: "pin" });
+  const list = await getStaff(att);
+  const staff = list.find(s => s.id === body.staff && s.b === dev.b && s.on);
+  if (!staff) fail(400, "이 지점 직원이 아니에요.");
+  if (staff.nf) fail(400, "얼굴 인식 제외 직원이에요. 본사에서 제외를 풀어야 등록할 수 있어요.");
+  const samples = (Array.isArray(body.samples) ? body.samples : []).slice(0, 5).map(decodeDesc);
+  if (samples.length < 2 || samples.some(s => !s) || samples.some(s => s.length !== samples[0].length)) fail(400, "얼굴 정보를 읽지 못했어요. 다시 찍어 주세요.");
+  for (let i = 0; i < samples.length; i++) for (let j = i + 1; j < samples.length; j++)
+    if (similarity(samples[i], samples[j]) < ENROLL_SELF) fail(400, "찍은 얼굴들이 서로 달라요. 혼자 정면을 보고 다시 찍어 주세요.", { code: "inconsistent" });
+  // 한 사람이 다른 이름으로 또 등록하는 것(대리 출근 준비)을 막는다
+  const others = await loadTemplates(att, key, list.filter(s => s.b === dev.b && s.on && s.id !== staff.id));
+  for (const o of others) {
+    const sc = Math.max(...samples.flatMap(a => o.samples.map(b => similarity(a, b))));
+    if (sc >= ENROLL_OTHER) fail(409, `이미 등록된 '${list.find(s => s.id === o.staff).name}' 님과 얼굴이 같아 보여요. 본인이 맞는지 확인해 주세요.`, { code: "similar" });
+  }
+  await att.setJSON("face/" + staff.id, seal({ samples: samples.map(encodeDesc), at: now, dev: dev.id }, key));
+  return { ok: true, name: staff.name };
 }
 
 /* ---------- 매장 기기 ---------- */
@@ -110,31 +182,55 @@ async function pair(att, ip, body, now) {
   return { token: sign(await secretOf(att), { r: "k", d: dev.id, b: dev.b }), b: dev.b, branch: BR[dev.b] };
 }
 
-async function punch(att, dev, body, now) {
+/* 출퇴근 찍기
+   - 얼굴 방식(기본): desc(특징값)를 보내면 같은 지점 직원 중 누구인지 찾는다. 다르면 불일치로 남기고 403.
+   - 이름 방식: staff를 보낸다. 얼굴 인식 제외(nf) 직원만 쓸 수 있다.
+   - 얼굴 방식 실시간 기록은 상태가 안 맞으면(이미 출근했는데 출근 등) 409로 먼저 묻고, confirm:true면 그대로 기록한다.
+     오프라인으로 쌓였던 기록은 물을 사람이 없으니 그대로 기록한다. */
+async function punch(att, dev, body, now, key) {
   const kind = body.kind === "in" || body.kind === "out" ? body.kind : fail(400, "출근인지 퇴근인지 골라 주세요.");
-  const staff = (await getStaff(att)).find(s => s.id === body.staff);
-  if (!staff || staff.b !== dev.b || !staff.on) fail(400, "명단에 없는 직원이에요. 화면을 새로고침해 주세요.");
   const q = String(body.q || "");
   if (!/^[0-9a-z]{6,64}$/i.test(q)) fail(400, "요청 형식이 잘못됐어요.");
   const buf = typeof body.photo === "string" ? Buffer.from(body.photo, "base64") : Buffer.alloc(0);
   if (buf.length < 500 || buf.length > PHOTO_MAX || buf[0] !== 0xff || buf[1] !== 0xd8 || buf[2] !== 0xff) fail(400, "사진이 제대로 찍히지 않았어요. 다시 찍어 주세요.");
   let t = now, off = false;
   if (body.dt != null) { off = true; const dt = Number(body.dt); if (Number.isFinite(dt) && dt >= now - OFFLINE_BACK && dt <= now + OFFLINE_AHEAD) t = Math.floor(dt); }
+  const list = await getStaff(att);
+  let staff, face = null;
+  if (body.desc != null) {
+    needKey(key);
+    const desc = decodeDesc(body.desc) || fail(400, "얼굴 정보를 읽지 못했어요. 다시 해 주세요.");
+    const templates = await loadTemplates(att, key, list.filter(s => s.b === dev.b && s.on && !s.nf));
+    if (!templates.length) fail(403, "이 지점에 얼굴을 등록한 직원이 없어요. 점장님께 말씀해 주세요.", { code: "noface" });
+    const m = bestMatch(desc, templates), live = { real: num(body.real), live: num(body.live) };
+    if (!m.ok) { await saveFail(att, dev, { t, kind, off, q, m, live, buf }, now); fail(403, "얼굴이 확인되지 않았어요.", { code: "nomatch" }); }
+    staff = list.find(s => s.id === m.staff);
+    face = { score: m.score, gap: m.gap, ...live };
+  } else {
+    staff = list.find(s => s.id === body.staff);
+    if (!staff || staff.b !== dev.b || !staff.on) fail(400, "명단에 없는 직원이에요. 화면을 새로고침해 주세요.");
+    if (!staff.nf) fail(403, "얼굴로 찍어 주세요. 이름으로는 얼굴 인식 제외 직원만 찍을 수 있어요.", { code: "needface" });
+  }
   const d = kstDate(t), y = addDays(d, -1);
   const { raw, fixes, eff } = await effective(att, { dates: [y, d, addDays(d, 1)], months: [kstMonth(t), y.slice(0, 7)], b: dev.b });
   const qq = q6(q), dupReq = raw.find(p => p.q === qq && p.staff === staff.id && p.kind === kind);
   let leaf, all = eff;
   if (dupReq) leaf = dupReq.id; // 응답을 못 받고 다시 보낸 같은 요청: 저장하지 않고 성공으로 답한다
   else {
-    if (isDup(eff, staff.id, kind, t)) fail(409, `방금 ${kind === "in" ? "출근" : "퇴근"}을 찍었어요.`);
-    leaf = leafOf({ t, staff: staff.id, kind, off, q });
+    if (face && !off && body.confirm !== true) {
+      const since = working(pairShifts(eff, now)).get(staff.id);
+      if (kind === "in" && since) fail(409, `${staff.name} 님은 이미 출근했어요.`, { code: "already", name: staff.name, since });
+      if (kind === "out" && !since) fail(409, `${staff.name} 님은 오늘 출근 기록이 없어요.`, { code: "notin", name: staff.name });
+    }
+    if (isDup(eff, staff.id, kind, t)) fail(409, `방금 ${kind === "in" ? "출근" : "퇴근"}을 찍었어요.`, { code: "dup" });
+    leaf = leafOf({ t, staff: staff.id, kind, off, face: !!face, q });
     await att.set(photoKey(dev.b, leaf), buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length));
-    await att.setJSON(punchKey(dev.b, leaf), { dev: dev.id, at: now });
-    all = applyFixes([...raw, { id: leaf, b: dev.b, staff: staff.id, kind, t, off }], fixes);
+    await att.setJSON(punchKey(dev.b, leaf), { dev: dev.id, at: now, ...(face || {}) });
+    all = applyFixes([...raw, { id: leaf, b: dev.b, staff: staff.id, kind, t, off, face: !!face }], fixes);
   }
   const shift = pairShifts(all, now).find(s => s.out && s.out.id === leaf);
   await att.setJSON("seen/" + dev.id, now);
-  return { ok: true, name: staff.name, kind, t: parseLeaf(leaf).t, leaf, off, min: shift && shift.st === "ok" ? shift.min : null, roster: await roster(att, dev.b, now) };
+  return { ok: true, name: staff.name, kind, t: parseLeaf(leaf).t, leaf, off, score: face ? face.score : null, min: shift && shift.st === "ok" ? shift.min : null, roster: await roster(att, dev.b, now) };
 }
 
 async function undo(att, dev, body, now) {
@@ -165,10 +261,13 @@ async function staffSave(att, body, now) {
   const b = prev ? prev.b : BIDS.includes(body.b) ? body.b : fail(400, "지점을 골라 주세요.");
   const name = clean(body.name, 20) || fail(400, "이름을 적어 주세요.");
   if (list.some(s => s.b === b && s.id !== (prev && prev.id) && s.name === name)) fail(400, `같은 지점에 '${name}'이(가) 이미 있어요. ${name}B처럼 구분해 주세요.`);
-  const s = { id: prev ? prev.id : newId("s", now), b, name, on: body.on === undefined ? (prev ? prev.on : true) : !!body.on, at: prev ? prev.at : now, up: now };
+  const pick = (k, dflt) => body[k] === undefined ? (prev ? !!prev[k] : dflt) : !!body[k];
+  const s = { id: prev ? prev.id : newId("s", now), b, name, on: pick("on", true), nf: pick("nf", false), at: prev ? prev.at : now, up: now };
   if (prev) list[list.indexOf(prev)] = s; else { if (list.length >= 1000) fail(400, "직원이 너무 많아요."); list.push(s); }
   await att.setJSON("staff", list);
-  return { staff: list, id: s.id };
+  // 퇴사 처리하거나 얼굴 인식 제외(동의 거부)로 바꾸면 얼굴 특징값을 바로 지운다
+  if (!s.on || s.nf) await att.delete("face/" + s.id);
+  return { staff: await withFace(att, list), id: s.id };
 }
 async function staffAdd(att, body, now) {
   const b = BIDS.includes(body.b) ? body.b : fail(400, "지점을 골라 주세요.");
@@ -181,7 +280,31 @@ async function staffAdd(att, body, now) {
   }
   if (list.length > 1000) fail(400, "직원이 너무 많아요.");
   if (added.length) await att.setJSON("staff", list);
-  return { staff: list, added, skipped };
+  return { staff: await withFace(att, list), added, skipped };
+}
+async function faceDel(att, body) {
+  const id = String(body.id || "");
+  if (!STAFF_RE.test(id)) fail(400, "직원을 확인해 주세요.");
+  await att.delete("face/" + id);
+  return { staff: await withFace(att, await getStaff(att)) };
+}
+async function pinSet(att, body, secret, now) {
+  const b = BIDS.includes(body.b) ? body.b : fail(400, "지점을 골라 주세요.");
+  const pin = String(body.pin || "");
+  if (!/^\d{4,6}$/.test(pin)) fail(400, "점장 번호는 숫자 4~6자리로 정해 주세요.");
+  await att.setJSON("bcfg/" + b, { pin: hmac(secret, `pin:${b}:${pin}`).toString("hex"), at: now });
+  return { ok: true };
+}
+async function pinsOf(att) {
+  const { blobs } = await att.list({ prefix: "bcfg/" });
+  return Object.fromEntries(blobs.map(x => [x.key.slice(5), true]));
+}
+/* 하루 상세에서 얼굴 일치도를 보여 주려고 기록 값을 몇 개 읽는다 */
+async function punchInfo(att, body) {
+  const b = BIDS.includes(body.b) ? body.b : fail(400, "지점을 골라 주세요.");
+  const ids = (Array.isArray(body.ids) ? body.ids : []).slice(0, 20).map(parseLeaf).filter(Boolean);
+  const vals = await Promise.all(ids.map(p => att.get(punchKey(b, p.leaf), { type: "json" })));
+  return { info: Object.fromEntries(ids.map((p, i) => [p.leaf, vals[i] ? { score: vals[i].score ?? null, gap: vals[i].gap ?? null, real: vals[i].real ?? null, live: vals[i].live ?? null } : null])) };
 }
 
 async function pairNew(att, body, now) {
@@ -251,7 +374,7 @@ async function fix(att, body, now) {
 async function today(att, body, now) {
   const date = DATE_RE.test(body.date) ? body.date : kstDate(now);
   const y = addDays(date, -1), n = addDays(date, 1);
-  const [staff, devs, { eff }] = await Promise.all([getStaff(att), devices(att), effective(att, { dates: [y, date, n], months: [y.slice(0, 7), date.slice(0, 7), n.slice(0, 7)] })]);
+  const [staff, devs, { eff }] = await Promise.all([getStaff(att).then(l => withFace(att, l)), devices(att), effective(att, { dates: [y, date, n], months: [y.slice(0, 7), date.slice(0, 7), n.slice(0, 7)] })]);
   const shifts = pairShifts(eff, now).filter(s => s.date === date || (s.st === "open" && date === kstDate(now)));
   return {
     date, now, staff,
@@ -261,7 +384,7 @@ async function today(att, body, now) {
 async function monthView(att, body, now) {
   const b = BIDS.includes(body.b) ? body.b : fail(400, "지점을 골라 주세요.");
   const month = MONTH_RE.test(body.month) ? body.month : kstMonth(now);
-  const [staff, { eff, fixes }] = await Promise.all([getStaff(att), effective(att, { monthPrefix: month, dates: [addDays(month + "-01", -1), nextMonth(month) + "-01"], months: [prevMonth(month), month, nextMonth(month)], b })]);
+  const [staff, { eff, fixes }] = await Promise.all([getStaff(att).then(l => withFace(att, l)), effective(att, { monthPrefix: month, dates: [addDays(month + "-01", -1), nextMonth(month) + "-01"], months: [prevMonth(month), month, nextMonth(month)], b })]);
   return {
     b, branch: BR[b], month, now,
     staff: staff.filter(s => s.b === b).sort(byName),
@@ -275,18 +398,29 @@ async function issues(att, body, now) {
   const names = new Map(staff.map(s => [s.id, s.name]));
   const items = pairShifts(eff, now).filter(s => s.date.startsWith(month) && (s.st === "noout" || s.st === "noin"))
     .map(s => ({ ...pubShift(s), branch: BR[s.b], name: names.get(s.staff) || "(지워진 직원)" }));
-  return { month, items };
+  // 얼굴 불일치 시도 (그 달)
+  const { blobs } = await att.list({ prefix: `fail/${month}-` });
+  const vals = await Promise.all(blobs.map(x => att.get(x.key, { type: "json" })));
+  const fails = blobs.map((x, i) => {
+    const v = vals[i], m = FAIL_RE.exec(x.key);
+    if (!v || !m) return null;
+    return { key: x.key, b: m[2], branch: BR[m[2]], t: v.t, kind: v.kind, off: !!v.off, score: v.score, gap: v.gap, real: v.real ?? null, live: v.live ?? null,
+      guess: v.guess || null, guessName: v.guess ? names.get(v.guess) || "(지워진 직원)" : null, ph: "fph" + x.key.slice(4) };
+  }).filter(Boolean).sort((a, b) => b.t - a.t);
+  return { month, items, fails };
 }
+const FAIL_RE = /^fail\/(\d{4}-\d{2}-\d{2})\/([a-z]+)\/[0-9a-z]{9}_(in|out)_[0-9a-z]{6}$/;
 async function photo(att, body) {
   const key = String(body.key || "");
-  if (!key.startsWith("ph/") || !parseKey(key)) fail(400, "사진 주소가 잘못됐어요.");
+  const okFail = key.startsWith("fph/") && FAIL_RE.test("fail" + key.slice(3)) && BIDS.includes(FAIL_RE.exec("fail" + key.slice(3))[2]);
+  if (!okFail && (!key.startsWith("ph/") || !parseKey(key))) fail(400, "사진 주소가 잘못됐어요.");
   const ab = await att.get(key, { type: "arrayBuffer" });
   if (!ab) fail(404, "사진이 없어요. 90일이 지나 지워졌을 수 있어요.");
   return { data: Buffer.from(ab).toString("base64") };
 }
 
 /* ---------- 입구 ---------- */
-export async function handle(req, ctx, { att, cal, now: clock = Date.now }) {
+export async function handle(req, ctx, { att, cal, now: clock = Date.now, faceKey = null }) {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: headers(req) });
   if (req.method !== "POST") return reply(req, 405, { error: "POST만 받아요." });
   try {
@@ -298,14 +432,17 @@ export async function handle(req, ctx, { att, cal, now: clock = Date.now }) {
     if (body.a === "login") return reply(req, 200, await login(att, cal, ip, body, now));
     if (body.a === "pair") return reply(req, 200, await pair(att, ip, body, now));
 
-    const tok = unsign(await secretOf(att), (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, ""));
-    const KIOSK = ["roster", "punch", "undo"];
+    const secret = await secretOf(att);
+    const tok = unsign(secret, (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, ""));
+    const KIOSK = ["roster", "punch", "undo", "face.list", "face.enroll"];
     if (KIOSK.includes(body.a)) {
       if (!tok || tok.r !== "k") fail(401, "매장 기기 연결이 필요해요.");
       const dev = await att.get("dev/" + tok.d, { type: "json" });
       if (!dev || dev.off) fail(401, "본사에서 이 기기 연결을 끊었어요. 새 연결 코드로 다시 연결해 주세요.");
       if (body.a === "roster") { await att.setJSON("seen/" + dev.id, now); return reply(req, 200, await roster(att, dev.b, now)); }
-      if (body.a === "punch") return reply(req, 200, await punch(att, dev, body, now));
+      if (body.a === "punch") return reply(req, 200, await punch(att, dev, body, now, faceKey));
+      if (body.a === "face.list") return reply(req, 200, await faceList(att, dev, body, now, secret));
+      if (body.a === "face.enroll") return reply(req, 200, await faceEnroll(att, dev, body, now, secret, faceKey));
       return reply(req, 200, await undo(att, dev, body, now));
     }
 
@@ -320,17 +457,22 @@ export async function handle(req, ctx, { att, cal, now: clock = Date.now }) {
       case "staff.save": return reply(req, 200, await staffSave(att, body, now));
       case "staff.add": return reply(req, 200, await staffAdd(att, body, now));
       case "pair.new": return reply(req, 200, await pairNew(att, body, now));
-      case "devices": return reply(req, 200, { devices: await devices(att) });
-      case "dev.off": await devOff(att, body, now); return reply(req, 200, { devices: await devices(att) });
+      case "devices": return reply(req, 200, { devices: await devices(att), pins: await pinsOf(att) });
+      case "dev.off": await devOff(att, body, now); return reply(req, 200, { devices: await devices(att), pins: await pinsOf(att) });
       case "fix": return reply(req, 200, await fix(att, body, now));
+      case "face.del": return reply(req, 200, await faceDel(att, body));
+      case "pin.set": await pinSet(att, body, secret, now); return reply(req, 200, { pins: await pinsOf(att) });
+      case "punch.info": return reply(req, 200, await punchInfo(att, body));
       default: fail(400, "알 수 없는 요청이에요.");
     }
   } catch (e) {
-    if (e instanceof HttpError) return reply(req, e.status, { error: e.message });
+    if (e instanceof HttpError) return reply(req, e.status, { error: e.message, ...(e.extra || {}) });
     console.error(e);
     return reply(req, 500, { error: "서버 오류가 났어요. 잠시 후 다시 해 주세요." });
   }
 }
 
 const store = name => getStore({ name, consistency: "strong" });
-export default (req, ctx) => handle(req, ctx, { att: store("horno-att"), cal: store("horno27") });
+let FACE_KEY = null;
+try { if (process.env.FACE_KEY) FACE_KEY = keyFrom(process.env.FACE_KEY); } catch (e) { console.error("FACE_KEY 형식 오류", e.message); }
+export default (req, ctx) => handle(req, ctx, { att: store("horno-att"), cal: store("horno27"), faceKey: FACE_KEY });

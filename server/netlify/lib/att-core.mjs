@@ -23,15 +23,17 @@ export const DATE_RE = /^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 export const MONTH_RE = /^20\d\d-(0[1-9]|1[0-2])$/;
 
 /* ---------- 키 ----------
-   leaf = <시각 36진수 9자리>_<직원id>_<in|out>_<l|f>_<요청id 6자리>
-   시각 칸 길이가 같아서 문자열 순서 = 시간 순서. l=실시간, f=오프라인(기기 시각). */
-const LEAF_RE = /^([0-9a-z]{9})_(s[0-9a-z]{1,30})_(in|out)_([lf])_([0-9a-z]{6})$/;
+   leaf = <시각 36진수 9자리>_<직원id>_<in|out>_<표시>_<요청id 6자리>
+   시각 칸 길이가 같아서 문자열 순서 = 시간 순서.
+   표시: l=사진·실시간, f=사진·오프라인(기기 시각), a=얼굴 확인·실시간, b=얼굴 확인·오프라인 */
+const LEAF_RE = /^([0-9a-z]{9})_(s[0-9a-z]{1,30})_(in|out)_([lfab])_([0-9a-z]{6})$/;
 export const STAFF_RE = /^s[0-9a-z]{1,30}$/;
 export const q6 = q => (String(q || "").toLowerCase().replace(/[^0-9a-z]/g, "") + "000000").slice(0, 6);
-export const leafOf = ({ t, staff, kind, off, q }) => `${Math.floor(t).toString(36).padStart(9, "0")}_${staff}_${kind}_${off ? "f" : "l"}_${q6(q)}`;
+const flagOf = (off, face) => face ? (off ? "b" : "a") : (off ? "f" : "l");
+export const leafOf = ({ t, staff, kind, off, face, q }) => `${Math.floor(t).toString(36).padStart(9, "0")}_${staff}_${kind}_${flagOf(off, face)}_${q6(q)}`;
 export function parseLeaf(leaf) {
   const m = LEAF_RE.exec(String(leaf));
-  return m ? { leaf: m[0], t: parseInt(m[1], 36), staff: m[2], kind: m[3], off: m[4] === "f", q: m[5] } : null;
+  return m ? { leaf: m[0], t: parseInt(m[1], 36), staff: m[2], kind: m[3], off: m[4] === "f" || m[4] === "b", face: m[4] === "a" || m[4] === "b", q: m[5] } : null;
 }
 export const punchKey = (b, leaf) => `p/${kstDate(parseLeaf(leaf).t)}/${b}/${leaf}`;
 export const photoKey = (b, leaf) => "ph" + punchKey(b, leaf).slice(1);

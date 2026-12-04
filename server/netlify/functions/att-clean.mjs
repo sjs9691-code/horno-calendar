@@ -12,9 +12,13 @@ export async function clean(att, now = Date.now()) {
   const { blobs: tries } = await att.list({ prefix: "try/" });
   for (const x of tries) { const v = await att.get(x.key, { type: "json" }); if (!(now - v < 864e5)) { await att.delete(x.key); out.tries++; } }
   for (let i = KEEP_DAYS + 1; i <= KEEP_DAYS + SWEEP_DAYS; i++) {
-    const { blobs } = await att.list({ prefix: `ph/${addDays(today, -i)}/` });
-    await Promise.all(blobs.map(x => att.delete(x.key)));
-    out.photos += blobs.length;
+    const d = addDays(today, -i);
+    // 출퇴근 사진(ph/), 얼굴 불일치 시도 사진(fph/)과 그 기록(fail/)
+    for (const prefix of [`ph/${d}/`, `fph/${d}/`, `fail/${d}/`]) {
+      const { blobs } = await att.list({ prefix });
+      await Promise.all(blobs.map(x => att.delete(x.key)));
+      if (prefix !== `fail/${d}/`) out.photos += blobs.length;
+    }
   }
   for (const [prefix, dead, k] of [["pair/", v => !v || v.exp < now, "pairs"], ["throttle/", v => !v || now - v.t > 864e5, "throttles"]]) {
     const { blobs } = await att.list({ prefix });
