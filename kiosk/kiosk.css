@@ -119,4 +119,43 @@ background:var(--card);border:1px solid var(--line);border-radius:14px;box-shado
 .mbox p{font-size:19px;font-weight:500;line-height:1.5;margin-bottom:10px;white-space:pre-line}
 .mbox h2{font-size:20px;margin-bottom:6px}
 
+/* ---------- 얼굴 인식 첫 화면 ---------- */
+.sr{position:absolute!important;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.home{flex:1;display:flex;flex-direction:column;gap:16px;padding:18px 16px calc(24px + var(--safe-b))}
+.acts{display:grid;grid-template-columns:1fr;gap:12px}
+@media (min-width:640px){.acts{grid-template-columns:1fr 1fr}}
+.go{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:34vh;border:0;border-radius:20px;color:#fff;transition:transform .16s var(--ease)}
+.go:active{transform:scale(.98)}
+.go b{font-size:56px;line-height:1;letter-spacing:-.02em}
+.go span{font-size:17px;opacity:.92}
+.go.in{background:var(--red)}
+.go.out{background:var(--ink)}
+.go:focus-visible{outline-color:var(--ink)}
+.ready{text-align:center;color:var(--mut);font-size:15px}
+.onlist h2{font-size:17px;margin:4px 4px 10px;display:flex;align-items:baseline;gap:8px}
+.onlist h2 small{font-size:14px;font-weight:400;color:var(--mut)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{display:inline-flex;align-items:baseline;gap:6px;padding:8px 14px;border-radius:999px;background:var(--green-b);border:1px solid var(--green-l);color:var(--green);font-size:15px;font-variant-numeric:tabular-nums}
+.chip b{color:var(--ink);font-size:16px}
+.chips .none{color:var(--mut);font-size:15px;padding:4px}
+.nflink{align-self:center;margin-top:auto;border:0;background:none;color:var(--mut);font-size:15px;text-decoration:underline;text-underline-offset:3px;min-height:44px;padding:0 12px}
+
+/* 목록 시트 (제외 직원·얼굴 등록) */
+.sheet{position:fixed;inset:0;z-index:12;background:var(--bg);display:flex;flex-direction:column;padding:calc(12px + var(--safe-t)) 16px calc(20px + var(--safe-b));overflow:auto}
+.sbody{width:100%;max-width:900px;margin:0 auto;display:flex;flex-direction:column;gap:10px}
+.sbody h2{font-size:26px;letter-spacing:-.02em}
+.sbody .hint{text-align:left}
+.card.dim{opacity:.5}
+.card:disabled{cursor:default}
+
+/* 촬영 화면 취소 */
+.camx{position:absolute;right:calc(14px + env(safe-area-inset-right,0px));top:calc(14px + var(--safe-t));z-index:2;min-height:44px;padding:0 16px;border-radius:999px;border:1px solid rgba(255,255,255,.6);background:rgba(0,0,0,.35);color:#fff;font-size:16px}
+.ctop{padding-right:96px;padding-left:96px}
+
+/* 알림·선택 버튼 */
+.mbtns{display:flex;flex-direction:column;gap:10px}
+.hint.left{text-align:left}
+.pin{width:100%;min-height:68px;border:2px solid var(--line);border-radius:14px;background:var(--card);text-align:center;font-size:32px;letter-spacing:.4em;-webkit-user-select:text;user-select:text}
+.pin:focus{border-color:var(--ink);outline:0}
+
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}

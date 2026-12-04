@@ -23,7 +23,7 @@
 
 <!-- ① 연결 전 -->
 <main class="scr pair" id="pair" hidden>
-  <div class="pbox">
+  <div class="pbox" id="pfirst">
     <p class="eyebrow">오르노 출퇴근</p>
     <h1>매장 기기 연결</h1>
     <form id="pform" novalidate>
@@ -38,9 +38,9 @@
     <p class="eyebrow">연결됐어요</p>
     <h1 id="pdt">합정점 출퇴근 기기</h1>
     <ol class="steps">
-      <li><b>카메라 허용</b><span>아래 버튼을 누르고 ‘허용’을 눌러 주세요. 직원이 처음 찍을 때 묻지 않게 미리 받아 둬요.</span></li>
-      <li><b>홈 화면에 추가</b><span>브라우저 메뉴(⋮ 또는 공유 버튼)에서 ‘홈 화면에 추가’를 누르면 앱처럼 전체 화면으로 열려요.</span></li>
-      <li><b>충전기에 꽂아 두기</b><span>이 화면은 꺼지지 않게 켜 둬요.</span></li>
+      <li><b>카메라 허용</b><span>아래 버튼을 누르고 ‘허용’을 눌러 주세요.</span></li>
+      <li><b>직원 얼굴 등록</b><span>지점 이름을 3초 누르면 나오는 기기 메뉴에서 점장 번호로 등록해요.</span></li>
+      <li><b>홈 화면에 추가하고 충전기에 꽂아 두기</b><span>브라우저 메뉴(⋮ 또는 공유)에서 ‘홈 화면에 추가’. 화면은 꺼지지 않게 켜 둬요.</span></li>
     </ol>
     <p class="err" id="pcamerr" role="alert"></p>
     <button class="big pri" id="pcam" type="button">카메라 허용하기</button>
@@ -48,7 +48,7 @@
   </div>
 </main>
 
-<!-- ② 명단 -->
+<!-- ② 첫 화면 -->
 <div class="scr main" id="main" hidden>
   <header class="band">
     <div class="who" id="brand" title="3초 누르면 기기 메뉴">
@@ -58,20 +58,27 @@
     <div class="clock" aria-live="off"><b id="clk">--:--</b><span id="cdate"></span></div>
   </header>
   <p class="offbar" id="offbar" role="status" hidden></p>
-  <main class="lists">
-    <section aria-labelledby="h-on" id="s-on">
-      <h2 id="h-on">근무 중 <small>퇴근할 때 이름을 누르세요</small></h2>
-      <div class="grid" id="g-on"></div>
+  <main class="home">
+    <div class="acts">
+      <button class="go in" id="bIn" type="button"><b>출근</b><span>누르고 화면을 봐 주세요</span></button>
+      <button class="go out" id="bOut" type="button"><b>퇴근</b><span>누르고 화면을 봐 주세요</span></button>
+    </div>
+    <p class="ready" id="ready" role="status">얼굴 인식 준비 중…</p>
+    <section class="onlist" aria-labelledby="h-on">
+      <h2 id="h-on">지금 근무 중 <small id="n-on"></small></h2>
+      <div class="chips" id="g-on"></div>
     </section>
-    <section aria-labelledby="h-in" id="s-in">
-      <h2 id="h-in">출근하기 <small id="n-in"></small></h2>
-      <div class="grid" id="g-in"></div>
-    </section>
-    <p class="empty" id="empty" hidden>아직 직원 명단이 없어요.<br>본사에서 명단을 넣으면 여기에 나타나요.</p>
+    <button class="nflink" id="nfLink" type="button" hidden>얼굴 인식 제외 직원은 여기를 눌러 주세요 →</button>
   </main>
 </div>
 
-<!-- ③ 확인 -->
+<!-- 얼굴 인식 제외 직원 목록 -->
+<div class="scr sheet" id="nfl" role="dialog" aria-modal="true" aria-labelledby="nfl-t" hidden>
+  <button class="back" type="button" data-home>← 돌아가기</button>
+  <div class="sbody"><h2 id="nfl-t">얼굴 인식 제외 직원</h2><p class="hint">본사가 지정한 직원만 이름으로 찍을 수 있어요.</p><div class="grid" id="g-nf"></div></div>
+</div>
+
+<!-- ③ 확인 (제외 직원 이름 방식) -->
 <div class="scr confirm" id="confirm" role="dialog" aria-modal="true" aria-labelledby="cname" hidden>
   <button class="back" id="cback" type="button">← 돌아가기</button>
   <div class="cbody">
@@ -90,6 +97,7 @@
   <p class="ctop" id="ctop"></p>
   <b class="count" id="count" aria-live="assertive"></b>
   <p class="cmsg" id="cmsg" role="status"></p>
+  <button class="camx" id="camx" type="button">취소</button>
   <div class="flash" id="flash"></div>
 </div>
 
@@ -102,19 +110,43 @@
   <button class="big line" id="dundo" type="button">잘못 찍었어요</button>
 </div>
 
-<!-- 알림 -->
+<!-- 알림 / 선택 -->
 <div class="scr msg" id="msg" role="alertdialog" aria-modal="true" aria-labelledby="mtext" hidden>
-  <div class="mbox"><p id="mtext"></p><button class="big pri" id="mok" type="button">확인</button></div>
+  <div class="mbox"><p id="mtext"></p><div class="mbtns" id="mbtns"></div></div>
 </div>
 
 <!-- 기기 메뉴 (지점 이름 3초 누르기) -->
 <div class="scr msg" id="menu" role="dialog" aria-modal="true" aria-labelledby="mtitle" hidden>
   <div class="mbox">
     <h2 id="mtitle">기기 메뉴</h2>
+    <button class="big pri" type="button" data-m="enroll">직원 얼굴 등록</button>
     <button class="big ghost" type="button" data-m="reload">새로고침</button>
     <button class="big ghost" type="button" data-m="cam">카메라 확인</button>
     <button class="big ghost danger" type="button" data-m="unpair">이 기기 연결 해제</button>
-    <button class="big pri" type="button" data-m="close">닫기</button>
+    <button class="big ghost" type="button" data-m="close">닫기</button>
+  </div>
+</div>
+
+<!-- 얼굴 등록: 점장 번호 -->
+<div class="scr msg" id="epin" role="dialog" aria-modal="true" aria-labelledby="epin-t" hidden>
+  <form class="mbox" id="epform" novalidate>
+    <h2 id="epin-t">점장 번호</h2>
+    <p class="hint left">본사에서 정한 점장 번호(4~6자리)를 넣어 주세요.</p>
+    <label class="sr" for="epcode">점장 번호</label>
+    <input class="pin" id="epcode" type="password" inputmode="numeric" maxlength="6" autocomplete="off">
+    <p class="err" id="eperr" role="alert"></p>
+    <button class="big pri" type="submit">확인</button>
+    <button class="big ghost" type="button" data-home>닫기</button>
+  </form>
+</div>
+
+<!-- 얼굴 등록: 직원 목록 -->
+<div class="scr sheet" id="elist" role="dialog" aria-modal="true" aria-labelledby="elist-t" hidden>
+  <button class="back" type="button" data-home>← 마치기</button>
+  <div class="sbody">
+    <h2 id="elist-t">직원 얼굴 등록</h2>
+    <p class="hint">이름을 누르고 직원이 화면 정면을 보면 3장을 찍어 등록해요. 다시 등록하면 새 얼굴로 바뀌어요.</p>
+    <div class="grid" id="g-en"></div>
   </div>
 </div>
 

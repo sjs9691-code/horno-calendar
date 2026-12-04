@@ -105,7 +105,7 @@
   function hydrate(root) { root.querySelectorAll("img[data-ph]:not([src])").forEach(function (img) { if (io) io.observe(img); else fillPhoto(img); }); }
   document.addEventListener("click", function (ev) {
     var img = ev.target.closest && ev.target.closest("img.thumb[data-ph]");
-    if (!img || !img.closest(".dlg")) return;
+    if (!img || !(img.closest(".dlg") || img.closest("#ilist"))) return;
     ev.stopPropagation();
     getPhoto(img.dataset.ph).then(function (src) {
       var big = new Image(); big.src = src; big.alt = img.dataset.cap + " 사진";
@@ -119,7 +119,11 @@
     if (p.off) t += ' <span class="tag off" title="인터넷이 끊겨 기기 시각으로 기록">오프라인</span>';
     if (p.moved) t += ' <span class="tag" title="' + esc(p.note) + '">고침</span>';
     else if (p.fix) t += ' <span class="tag" title="' + esc(p.note) + '">추가</span>';
+    else if (!p.face) t += ' <span class="tag" title="얼굴 확인 없이 이름과 사진으로 찍은 기록(얼굴 인식 제외 직원 등)">사진만</span>';
     return t;
+  }
+  function faceTag(s) {
+    return s.nf ? '<span class="tag off">얼굴 인식 제외</span>' : s.fc ? '<span class="tag on">얼굴 등록 ✓</span>' : '<span class="tag bad">얼굴 미등록</span>';
   }
   function nameOf(id) { var s = STAFF.filter(function (x) { return x.id === id; })[0]; return s ? s.name : "(지워진 직원)"; }
   function mergeStaff(list) { var m = new Map(STAFF.map(function (s) { return [s.id, s]; })); list.forEach(function (s) { m.set(s.id, s); }); STAFF = Array.from(m.values()); }
@@ -140,7 +144,7 @@
     var came = new Set(all.filter(function (s) { return s.in && kd(s.in.t) === T.date; }).map(function (s) { return s.staff; })).size;
     var devs = [].concat.apply([], T.branches.map(function (b) { return b.devices; }));
     var stale = devs.filter(function (d) { return !d.seen || T.now - d.seen > STALE_MS; }).length;
-    var iss = I ? I.items.length : 0;
+    var iss = issueCount(I);
     $("tstats").innerHTML = stat(working, isToday ? "지금 근무 중" : "그날 근무 중이던 사람") + stat(came, isToday ? "오늘 출근" : "그날 출근")
       + stat(iss, "이번 달 확인할 것", iss ? "warn" : "", "issues") + stat(stale, "3시간 넘게 연락 없는 기기", stale ? "warn" : "", "devices");
     var staffOf = function (b) { return STAFF.filter(function (s) { return s.b === b && s.on; }).length; };
@@ -246,15 +250,29 @@
     return api("issues", { month: mon }).then(function (r) { if (mon === monthNow()) { I = r; badge(); } renderIssues(r); });
   }
   function loadBadge() { return api("issues", { month: monthNow() }).then(function (r) { I = r; badge(); if (tab === "today" && T) renderToday(); }); }
-  function badge() { var n = I ? I.items.length : 0; $("ibdg").hidden = !n; $("ibdg").textContent = n; }
+  function issueCount(r) { return r ? r.items.length + (r.fails || []).length : 0; }
+  function badge() { var n = issueCount(I); $("ibdg").hidden = !n; $("ibdg").textContent = n; }
+  function failsHTML(fails) {
+    if (!fails || !fails.length) return "";
+    return '<h2 class="ish">얼굴 불일치 시도 <small>' + fails.length + '건 · 등록된 얼굴과 달라 막힌 시도예요. 대리 출근인지 사진으로 확인해 주세요.</small></h2>'
+      + fails.map(function (f) {
+        var when = md(kd(f.t)).replace(/ \(.\)/, "") + " " + hm(f.t);
+        var cap = f.branch + " " + when + " " + (f.kind === "in" ? "출근" : "퇴근") + " 시도";
+        return '<div class="iss fail">' + thumb({ ph: f.ph }, cap)
+          + '<div class="who"><b>' + esc(f.branch) + " · " + when + '</b><span class="tag bad">' + (f.kind === "in" ? "출근" : "퇴근") + " 시도 막힘</span>"
+          + (f.off ? '<span class="tag off">오프라인</span>' : "")
+          + '<span class="mut">' + (f.guessName && f.score >= 0.3 ? "가장 비슷한 직원: " + esc(f.guessName) + " " + Math.round(100 * f.score) + "% (기준 50%)" : "등록된 직원 중 닮은 사람 없음") + "</span></div></div>";
+      }).join("");
+  }
   function renderIssues(r) {
-    if (!r.items.length) { $("ilist").innerHTML = '<p class="ok-big">확인할 것이 없어요 ✓</p>'; return; }
-    $("ilist").innerHTML = r.items.map(function (s, i) {
+    if (!r.items.length && !(r.fails || []).length) { $("ilist").innerHTML = '<p class="ok-big">확인할 것이 없어요 ✓</p>'; return; }
+    $("ilist").innerHTML = (r.items.length ? '<h2 class="ish">출퇴근 누락 <small>' + r.items.length + "건</small></h2>" : "") + r.items.map(function (s, i) {
       var noout = s.st === "noout", known = noout ? s.in : s.out;
       return '<div class="iss"><div class="who"><b>' + esc(s.name) + '</b><span class="mut">' + s.branch + " · " + md(s.date) + '</span><span class="tag bad">' + ST[s.st] + '</span><span class="mut">' + (noout ? "출근 " : "퇴근 ") + hm(known.t) + "</span></div>"
         + '<form data-i="' + i + '"><label class="sr" for="it' + i + '">' + (noout ? "퇴근" : "출근") + ' 시각</label><input type="time" id="it' + i + '" required>'
         + '<button class="btn sm pri" type="submit">' + (noout ? "퇴근" : "출근") + ' 시각 넣기</button><button class="btn sm" type="button" data-more>자세히</button></form></div>';
-    }).join("");
+    }).join("") + failsHTML(r.fails);
+    hydrate($("ilist"));
     $("ilist").onsubmit = function (ev) {
       ev.preventDefault();
       var f = ev.target, s = r.items[+f.dataset.i], v = f.querySelector("input").value;
@@ -265,7 +283,7 @@
       if (!noout && t >= base.t) t -= 864e5;     // 퇴근보다 늦은 시각이면 전날 출근
       fixReq({ op: "add", b: s.b, staff: s.staff, kind: noout ? "out" : "in", t: t, note: (noout ? "퇴근" : "출근") + " 누락 보정" }).then(function () { toast("넣었어요."); loadIssues(); });
     };
-    $("ilist").onclick = function (ev) { if (!ev.target.hasAttribute("data-more")) return; var s = r.items[+ev.target.closest("form").dataset.i]; openDay(s.b, s.staff, s.date); };
+    $("ilist").onclick = function (ev) { if (!ev.target.hasAttribute || !ev.target.hasAttribute("data-more")) return; var s = r.items[+ev.target.closest("form").dataset.i]; openDay(s.b, s.staff, s.date); };
   }
   $("imon").addEventListener("change", function () { loadIssues().catch(oops); });
 
@@ -323,6 +341,14 @@
       }).join("") + "</ul></div>";
       $("dayc").innerHTML = html;
       hydrate($("dayc"));
+      // 얼굴로 찍은 기록은 일치도를 붙인다
+      var faceIds = [].concat.apply([], sh.map(function (s) { return [s.in, s.out]; })).filter(function (p) { return p && p.face && /^[0-9a-z]{9}_s/.test(p.id); }).map(function (p) { return p.id; });
+      if (faceIds.length) api("punch.info", { b: b, ids: faceIds }).then(function (r) {
+        faceIds.forEach(function (id) {
+          var v = r.info[id], el = $("dayc").querySelector('.pn[data-id="' + id + '"] .t');
+          if (v && v.score != null && el) el.insertAdjacentHTML("afterend", '<p class="note">얼굴 일치 ' + Math.round(100 * v.score) + "%</p>");
+        });
+      }, function () {});
       if (!$("day").open) { $("day").showModal(); $("day").focus(); }
     }).catch(oops);
   }
@@ -356,22 +382,32 @@
     var list = STAFF.filter(function (s) { return s.b === sb; }).sort(function (a, b) { return a.name.localeCompare(b.name, "ko"); });
     var on = list.filter(function (s) { return s.on; }), off = list.filter(function (s) { return !s.on; });
     var row = function (s) {
-      return '<div class="st' + (s.on ? "" : " out") + '" data-id="' + esc(s.id) + '"><span class="n">' + esc(s.name) + "</span>"
+      return '<div class="st' + (s.on ? "" : " out") + '" data-id="' + esc(s.id) + '"><span class="n">' + esc(s.name) + " " + (s.on ? faceTag(s) : "") + "</span>"
+        + (s.on && s.fc ? '<button class="btn sm" type="button" data-s="fdel">얼굴 삭제</button>' : "")
+        + (s.on ? (s.nf ? '<button class="btn sm" type="button" data-s="face">제외 풀기</button>' : '<button class="btn sm" type="button" data-s="noface">얼굴 인식 제외</button>') : "")
         + '<button class="btn sm" type="button" data-s="rename">이름 바꾸기</button>'
         + (s.on ? '<button class="btn sm danger" type="button" data-s="off">퇴사 처리</button>' : '<button class="btn sm" type="button" data-s="on">복귀</button>') + "</div>";
     };
-    $("slist").innerHTML = (on.length ? on.map(row).join("") : '<p class="empty">' + BR[sb] + " 직원이 아직 없어요. 오른쪽에서 추가해 주세요.</p>")
+    var unreg = on.filter(function (s) { return !s.fc && !s.nf; }).length;
+    $("slist").innerHTML = (unreg ? '<p class="note-box">얼굴 미등록 <b>' + unreg + "명</b> — 등록 전에는 출퇴근을 찍을 수 없어요. 매장 태블릿에서 지점 이름을 3초 누르고 <b>직원 얼굴 등록</b>을 해 주세요(점장 번호는 기기 탭에서 정해요).</p>" : "")
+      + (on.length ? on.map(row).join("") : '<p class="empty">' + BR[sb] + " 직원이 아직 없어요. 오른쪽에서 추가해 주세요.</p>")
       + (off.length ? '<details class="gone"><summary>퇴사 처리한 직원 ' + off.length + "명</summary>" + off.map(row).join("") + "</details>" : "");
   }
   $("sbr").addEventListener("click", function (ev) { var b = ev.target.closest("[data-b]"); if (b) { sb = b.dataset.b; renderStaff(); } });
   $("slist").addEventListener("click", function (ev) {
     var b = ev.target.closest("[data-s]"); if (!b) return;
     var s = STAFF.filter(function (x) { return x.id === b.closest(".st").dataset.id; })[0]; if (!s) return;
-    var body = { id: s.id, b: s.b, name: s.name, on: s.on };
-    if (b.dataset.s === "rename") { var n = prompt("새 이름", s.name); if (!n || n.trim() === s.name) return; body.name = n.trim(); }
-    else if (b.dataset.s === "off") { if (!confirm(s.name + " 님을 퇴사 처리할까요? 매장 화면 명단에서 빠지고, 지난 기록은 그대로 남아요.")) return; body.on = false; }
+    var body = { id: s.id, b: s.b, name: s.name, on: s.on, nf: !!s.nf }, act = b.dataset.s;
+    if (act === "fdel") {
+      if (!confirm(s.name + " 님의 얼굴 등록을 지울까요? 다시 등록하기 전에는 출퇴근을 찍을 수 없어요.")) return;
+      return api("face.del", { id: s.id }).then(function (r) { STAFF = r.staff; renderStaff(); toast("얼굴 등록을 지웠어요."); }, oops);
+    }
+    if (act === "rename") { var n = prompt("새 이름", s.name); if (!n || n.trim() === s.name) return; body.name = n.trim(); }
+    else if (act === "off") { if (!confirm(s.name + " 님을 퇴사 처리할까요? 매장 화면 명단에서 빠지고 얼굴 등록은 바로 지워져요. 지난 기록은 그대로 남아요.")) return; body.on = false; }
+    else if (act === "noface") { if (!confirm(s.name + " 님을 얼굴 인식 제외로 바꿀까요?\n얼굴 인식 동의를 거부한 직원에게만 쓰세요. 등록된 얼굴은 바로 지워지고, 매장에서 이름을 눌러 사진으로 찍게 돼요.")) return; body.nf = true; }
+    else if (act === "face") { body.nf = false; }
     else body.on = true;
-    api("staff.save", body).then(function (r) { STAFF = r.staff; renderStaff(); toast("바꿨어요."); }, oops);
+    api("staff.save", body).then(function (r) { STAFF = r.staff; renderStaff(); toast(act === "face" ? "제외를 풀었어요. 매장에서 얼굴을 등록해 주세요." : "바꿨어요."); }, oops);
   });
   $("sform").addEventListener("submit", function (ev) {
     ev.preventDefault();
@@ -385,12 +421,15 @@
   });
 
   /* ---------- 기기 ---------- */
-  function loadDevices() { return api("devices", {}).then(function (r) { D = r.devices; renderDevices(); }); }
+  var PINS = {};
+  function loadDevices() { return api("devices", {}).then(function (r) { D = r.devices; PINS = r.pins || {}; renderDevices(); }); }
   function renderDevices() {
     var now = Date.now();
     $("dlist").innerHTML = BIDS.map(function (b) {
       var ds = D.filter(function (d) { return d.b === b; });
-      return '<div class="dbr"><div class="dbr-h"><h2>' + BR[b] + '</h2><span class="mut sm">' + (ds.length ? "기기 " + ds.length + "대" : "연결된 기기 없음") + '</span><button class="btn sm pri" type="button" data-pair="' + b + '">연결 코드 만들기</button></div>'
+      return '<div class="dbr"><div class="dbr-h"><h2>' + BR[b] + '</h2><span class="mut sm">' + (ds.length ? "기기 " + ds.length + "대" : "연결된 기기 없음") + " · 점장 번호 " + (PINS[b] ? "설정됨" : '<span class="r">없음</span>') + "</span>"
+        + '<button class="btn sm" type="button" data-pin="' + b + '">' + (PINS[b] ? "점장 번호 바꾸기" : "점장 번호 정하기") + "</button>"
+        + '<button class="btn sm pri" type="button" data-pair="' + b + '">연결 코드 만들기</button></div>'
         + ds.map(function (d) {
           var stale = !d.seen || now - d.seen > STALE_MS;
           return '<div class="dev"><b>' + esc(d.label) + '</b><span class="mut">' + md(kd(d.at)).replace(/ \(.\)/, "") + ' 연결</span><span class="' + (stale ? "dv bad" : "mut") + '">' + ago(d.seen) + '</span><button class="btn sm danger" type="button" data-off="' + esc(d.id) + '">연결 해제</button></div>';
@@ -399,9 +438,15 @@
   }
   var pcT = 0;
   $("dlist").addEventListener("click", function (ev) {
-    var p = ev.target.closest("[data-pair]"), o = ev.target.closest("[data-off]");
+    var p = ev.target.closest("[data-pair]"), o = ev.target.closest("[data-off]"), pn = ev.target.closest("[data-pin]");
     if (p) api("pair.new", { b: p.dataset.pair }).then(showCode, oops);
-    if (o && confirm("이 기기 연결을 해제할까요? 그 기기에서는 더 이상 출퇴근을 찍을 수 없어요.")) api("dev.off", { id: o.dataset.off }).then(function (r) { D = r.devices; renderDevices(); toast("연결을 해제했어요."); }, oops);
+    if (o && confirm("이 기기 연결을 해제할까요? 그 기기에서는 더 이상 출퇴근을 찍을 수 없어요.")) api("dev.off", { id: o.dataset.off }).then(function (r) { D = r.devices; PINS = r.pins || PINS; renderDevices(); toast("연결을 해제했어요."); }, oops);
+    if (pn) {
+      var v = prompt(BR[pn.dataset.pin] + " 점장 번호(숫자 4~6자리)\n매장 태블릿에서 직원 얼굴을 등록할 때 써요. 점장에게만 알려 주세요.");
+      if (v == null) return;
+      if (!/^\d{4,6}$/.test(v.trim())) return toast("숫자 4~6자리로 정해 주세요.");
+      api("pin.set", { b: pn.dataset.pin, pin: v.trim() }).then(function (r) { PINS = r.pins || PINS; renderDevices(); toast("점장 번호를 정했어요."); }, oops);
+    }
   });
   function showCode(r) {
     $("pct").textContent = r.branch + " 연결 코드";
