@@ -50,15 +50,19 @@ export function parseKey(key) {
 export function applyFixes(punches, fixes) {
   const map = new Map(punches.map(p => [p.id, p]));
   const order = [...fixes].sort((a, b) => (a.at - b.at) || String(a.id).localeCompare(String(b.id)));
+  const run = f => {
+    if (f.op === "add") { map.set("m_" + f.id, { id: "m_" + f.id, b: f.b, staff: f.staff, kind: f.kind, t: f.t, off: false, fix: f.id, note: f.note || "" }); return true; }
+    const p = map.get(f.target);
+    if (!p) return false;
+    map.delete(f.target);
+    if (f.op === "move") map.set("v_" + f.id, { ...p, id: "v_" + f.id, t: f.t, moved: true, from: p.from ?? p.t, fix: f.id, note: f.note || "" });
+    return true;
+  };
+  // 같은 밀리초에 저장된 수정은 순서를 알 수 없다. 대상이 아직 없는 취소·옮김은 미뤄 두었다가 대상이 생기면 적용한다.
+  const pending = [];
   for (const f of order) {
-    if (f.op === "void") map.delete(f.target);
-    else if (f.op === "add") map.set("m_" + f.id, { id: "m_" + f.id, b: f.b, staff: f.staff, kind: f.kind, t: f.t, off: false, fix: f.id, note: f.note || "" });
-    else if (f.op === "move") {
-      const p = map.get(f.target);
-      if (!p) continue;
-      map.delete(f.target);
-      map.set("v_" + f.id, { ...p, id: "v_" + f.id, t: f.t, moved: true, from: p.from ?? p.t, fix: f.id, note: f.note || "" });
-    }
+    if (!run(f)) { pending.push(f); continue; }
+    for (let i = 0; i < pending.length; i++) if (run(pending[i])) { pending.splice(i, 1); i = -1; }
   }
   return [...map.values()].sort((a, b) => a.t - b.t);
 }

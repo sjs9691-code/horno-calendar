@@ -100,6 +100,9 @@ test("fix 반영: void, add, move(사진 유지), move한 기록을 다시 void"
   assert.equal(eff.length, 0, "at 순서대로 적용");
   eff = applyFixes([a], [{ id: "f6", op: "void", target: "없는id", at: 1 }]);
   assert.equal(eff.length, 1, "없는 대상은 무시");
+  // 같은 밀리초: id 순서로는 void(fa)가 add(fz)보다 앞이지만, 대상이 생긴 뒤에 적용돼야 한다
+  eff = applyFixes([a], [{ id: "fz", op: "add", b: "mapo", staff: "s1", kind: "out", t: T0 + H, at: 5 }, { id: "fa", op: "void", target: "m_fz", at: 5 }]);
+  assert.deepEqual(eff.map(p => p.id), [a.id]);
 });
 
 test("isDup: 같은 종류 3분 안만 중복", () => {
