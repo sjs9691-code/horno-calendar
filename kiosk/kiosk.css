@@ -37,6 +37,7 @@ transition:transform .16s var(--ease),background-color .15s}
 #pform label{font-size:15px;color:var(--mut)}
 #pcode{width:100%;min-height:76px;border:2px solid var(--line);border-radius:14px;background:var(--card);text-align:center;font-size:38px;font-weight:700;letter-spacing:.3em;padding:0 0 0 .3em;font-variant-numeric:tabular-nums;-webkit-user-select:text;user-select:text}
 #pcode:focus{border-color:var(--ink);outline:0}
+#pcode::placeholder{color:#d6cdc5}
 .err{min-height:1.5em;color:var(--red);font-size:15px;font-weight:500}
 .hint{color:var(--mut);font-size:14px;text-align:center}
 .steps{margin:4px 0;padding:0;list-style:none;counter-reset:s;display:flex;flex-direction:column;gap:12px}
@@ -80,6 +81,7 @@ background:var(--card);border:1px solid var(--line);border-radius:14px;box-shado
 .cstate{text-align:center;color:var(--mut);font-size:17px;margin-bottom:12px;font-variant-numeric:tabular-nums}
 .cstate.on{color:var(--green);font-weight:500}
 .big.act{min-height:104px;font-size:28px;background:var(--red);color:#fff}
+.big.act:focus-visible{outline-color:var(--ink)}
 .big.act.out{background:var(--ink)}
 #calt{min-height:58px;font-size:17px;color:var(--mut)}
 

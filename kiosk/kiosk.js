@@ -92,7 +92,7 @@
     on.forEach(function (s) { gon.appendChild(card(s)); });
     $("n-in").textContent = off.length ? off.length + "명" : "";
     $("s-on").hidden = !on.length;
-    $("h-in").parentNode.hidden = !off.length;
+    $("s-in").hidden = !off.length;
     $("empty").hidden = !!list.length || !R;
     renderTimes(); offbar();
   }
@@ -109,7 +109,8 @@
     var now = nowS();
     Array.prototype.forEach.call(document.querySelectorAll(".card span[data-since]"), function (el) {
       var t = +el.dataset.since; if (!t) return;
-      el.textContent = hm(t) + " 출근 · " + dur(Math.max(0, Math.floor((now - t) / 60e3))) + "째";
+      var m = Math.floor((now - t) / 60e3);
+      el.textContent = hm(t) + " 출근 · " + (m < 1 ? "방금" : dur(m) + "째");
     });
   }
   function offbar() {

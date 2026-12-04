@@ -223,7 +223,7 @@ async function fix(att, body, now) {
       Object.assign(f, { target: leaf.leaf, staff: leaf.staff, kind: leaf.kind });
       month = kstMonth(leaf.t);
     } else if (/^[mv]_f[0-9a-z]{6,40}$/.test(target) && okT(Number(body.tm))) {
-      Object.assign(f, { target });
+      Object.assign(f, { target }, STAFF_RE.test(body.staff) ? { staff: body.staff } : {});
       month = kstMonth(Number(body.tm));
     } else fail(400, "고칠 기록을 확인해 주세요.");
     if (op === "move") { if (!okT(Number(body.t))) fail(400, "시각을 확인해 주세요."); f.t = Math.floor(Number(body.t)); }

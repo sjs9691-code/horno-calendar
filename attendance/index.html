@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>오르노 출퇴근 관리</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#c8321e">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="att.css">
+</head>
+<body>
+<header class="top">
+  <div class="hd">
+    <div>
+      <p class="eyebrow">오르노 본사</p>
+      <h1>출퇴근 관리</h1>
+    </div>
+    <div class="hdt">
+      <a class="tbtn" href="../">캘린더</a>
+      <a class="tbtn" href="../kiosk/" target="_blank" rel="noopener">매장 화면</a>
+      <button class="tbtn" id="logout" type="button" hidden>로그아웃</button>
+    </div>
+  </div>
+  <nav class="tabs" id="tabs" role="tablist" aria-label="출퇴근 관리 메뉴" hidden>
+    <button role="tab" type="button" data-tab="today" aria-selected="true">오늘</button>
+    <button role="tab" type="button" data-tab="month" aria-selected="false">월별</button>
+    <button role="tab" type="button" data-tab="issues" aria-selected="false">확인할 것 <b class="bdg" id="ibdg" hidden></b></button>
+    <button role="tab" type="button" data-tab="staff" aria-selected="false">직원</button>
+    <button role="tab" type="button" data-tab="devices" aria-selected="false">기기</button>
+  </nav>
+</header>
+
+<main class="wrap">
+  <!-- 로그인 -->
+  <section class="login" id="login" hidden>
+    <form id="lform" class="card-box" novalidate>
+      <h2>본사 관리자 로그인</h2>
+      <p class="mut">캘린더 관리자 코드와 같아요. 직원 사진과 근태 기록은 로그인해야 보여요.</p>
+      <label for="lcode">관리자 코드</label>
+      <input id="lcode" type="password" autocomplete="current-password" required>
+      <p class="err" id="lerr" role="alert"></p>
+      <button class="btn pri wide" type="submit">로그인</button>
+    </form>
+  </section>
+
+  <!-- 오늘 -->
+  <section class="panel" id="p-today" role="tabpanel" hidden>
+    <div class="bar">
+      <div class="dnav">
+        <button class="btn ic" type="button" id="tprev" aria-label="전날">‹</button>
+        <input type="date" id="tdate" aria-label="날짜">
+        <button class="btn ic" type="button" id="tnext" aria-label="다음 날">›</button>
+        <button class="btn" type="button" id="ttoday">오늘</button>
+      </div>
+      <span class="mut sm" id="tupd" aria-live="polite"></span>
+    </div>
+    <div class="stats" id="tstats"></div>
+    <div id="tlist"></div>
+  </section>
+
+  <!-- 월별 -->
+  <section class="panel" id="p-month" role="tabpanel" hidden>
+    <div class="bar">
+      <div class="dnav">
+        <select id="mbr" aria-label="지점"></select>
+        <input type="month" id="mmon" aria-label="월">
+      </div>
+      <button class="btn" type="button" id="mcsv">엑셀 내려받기</button>
+    </div>
+    <div class="mtab-wrap" id="mwrap"></div>
+    <p class="mut sm legend">숫자는 근무시간(시간). <span class="tag bad">누락</span> 퇴근이나 출근을 안 찍은 날 · <span class="tag on">근무 중</span> 지금 일하는 중 · 칸을 누르면 사진과 기록을 보고 고칠 수 있어요.</p>
+  </section>
+
+  <!-- 확인할 것 -->
+  <section class="panel" id="p-issues" role="tabpanel" hidden>
+    <div class="bar">
+      <div class="dnav"><input type="month" id="imon" aria-label="월"></div>
+      <span class="mut sm">퇴근이나 출근을 안 찍은 기록이에요. 시각을 넣으면 목록에서 빠져요.</span>
+    </div>
+    <div id="ilist"></div>
+  </section>
+
+  <!-- 직원 -->
+  <section class="panel" id="p-staff" role="tabpanel" hidden>
+    <div class="bar"><div class="chips" id="sbr" role="group" aria-label="지점"></div></div>
+    <div class="cols">
+      <div id="slist"></div>
+      <form class="card-box" id="sform">
+        <h3>직원 추가</h3>
+        <label for="snames">이름을 한 줄에 한 명씩 적어 주세요</label>
+        <textarea id="snames" rows="6" placeholder="김민지&#10;이수현&#10;박서준"></textarea>
+        <p class="mut sm">같은 지점에 같은 이름이 있으면 ‘김민지B’처럼 구분해 주세요.</p>
+        <p class="err" id="serr" role="alert"></p>
+        <button class="btn pri wide" type="submit">추가하기</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- 기기 -->
+  <section class="panel" id="p-devices" role="tabpanel" hidden>
+    <p class="mut intro">매장 기기를 연결하려면 지점의 <b>연결 코드 만들기</b>를 눌러 점장에게 문자로 보내 주세요. 점장이 매장 기기에서 <b>매장 화면</b> 주소를 열고 코드를 넣으면 연결돼요. 기기를 잃어버리면 <b>연결 해제</b>를 누르세요.</p>
+    <div id="dlist"></div>
+  </section>
+</main>
+
+<!-- 하루 상세 -->
+<dialog class="dlg" id="day" aria-labelledby="dayt">
+  <div class="dlg-top"><h2 id="dayt"></h2><button class="x" type="button" data-close aria-label="닫기">×</button></div>
+  <div class="dlg-in" id="dayc"></div>
+</dialog>
+
+<!-- 사진 크게 -->
+<dialog class="dlg photo" id="pv" aria-labelledby="pvt">
+  <div class="dlg-top"><h2 id="pvt"></h2><button class="x" type="button" data-close aria-label="닫기">×</button></div>
+  <div class="dlg-in"><img id="pvi" alt=""></div>
+</dialog>
+
+<!-- 연결 코드 -->
+<dialog class="dlg" id="pc" aria-labelledby="pct">
+  <div class="dlg-top"><h2 id="pct">연결 코드</h2><button class="x" type="button" data-close aria-label="닫기">×</button></div>
+  <div class="dlg-in center">
+    <p class="code" id="pcc"></p>
+    <p class="mut" id="pcl"></p>
+    <button class="btn pri wide" type="button" id="pccopy">문자로 보낼 문구 복사</button>
+  </div>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<noscript><p style="padding:16px">이 화면은 자바스크립트가 필요해요.</p></noscript>
+<script src="att.js"></script>
+</body>
+</html>
