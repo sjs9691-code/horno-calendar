@@ -3,9 +3,11 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 
 export const MATCH = { order: 2, multiplier: 25, min: 0.2, max: 0.8 };
-export const THRESH = 0.5;        // 이 이상이어야 같은 사람
-export const SOLO = 0.55;         // 비교할 다른 직원이 없을 때(등록자 1명)는 2등 차이 규칙이 의미 없으니 기준을 올린다
-export const GAP = 0.03;          // 1등과 2등(다른 직원)의 차이가 이 이상이어야 인정
+/* 2026-12-21 매장 실데이터(62건): 같은 사람은 보통 0.6~0.9, 다른 사람끼리도 0.42~0.59까지 나왔다.
+   그래서 확실할 때만 기록하고, 애매하면 기록하지 않고 다시 찍게 한다(엉뚱한 사람으로 기록되는 것보다 낫다). */
+export const THRESH = 0.62;       // 이 이상이어야 같은 사람
+export const SOLO = 0.65;         // 비교할 다른 직원이 없을 때(등록자 1명)는 2등 차이 규칙이 의미 없으니 기준을 올린다
+export const GAP = 0.12;          // 1등과 2등(다른 직원)의 차이가 이 이상이어야 인정
 export const ENROLL_SELF = 0.6;   // 등록 샘플끼리 이 이상 닮아야 함
 export const ENROLL_OTHER = 0.5;  // 같은 지점 다른 직원과 이 이상 닮으면 등록 거절
 const LEN_MIN = 128, LEN_MAX = 2048;
@@ -20,14 +22,15 @@ export function similarity(a, b, o = MATCH) {
   return Math.round(100 * Math.max(Math.min(norm, 1), 0)) / 100;
 }
 
-/* templates: [{staff, samples:[number[]]}] → 가장 비슷한 직원과 2등과의 차이 */
+/* templates: [{staff, samples:[number[]]}] → 가장 비슷한 직원과 2등과의 차이
+   why: null(인정) | "low"(누구와도 충분히 닮지 않음) | "close"(두 직원 사이에서 헷갈림) */
 export function bestMatch(desc, templates) {
   const scored = templates.map(t => ({ staff: t.staff, score: Math.max(0, ...t.samples.map(s => similarity(desc, s))) }))
     .sort((x, y) => y.score - x.score);
-  if (!scored.length) return { ok: false, staff: null, score: 0, second: 0, gap: 0 };
+  if (!scored.length) return { ok: false, staff: null, score: 0, second: 0, gap: 0, why: "low" };
   const [best, next] = scored, second = next ? next.score : 0, gap = Math.round(100 * (best.score - second)) / 100;
-  const ok = next ? best.score >= THRESH && gap >= GAP : best.score >= SOLO;
-  return { ok, staff: best.staff, score: best.score, second, gap };
+  const why = best.score < (next ? THRESH : SOLO) ? "low" : next && gap < GAP ? "close" : null;
+  return { ok: !why, staff: best.staff, score: best.score, second, gap, why };
 }
 
 export const encodeDesc = arr => Buffer.from(new Float32Array(arr).buffer).toString("base64");

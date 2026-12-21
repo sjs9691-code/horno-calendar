@@ -254,15 +254,23 @@
   function badge() { var n = issueCount(I); $("ibdg").hidden = !n; $("ibdg").textContent = n; }
   function failsHTML(fails) {
     if (!fails || !fails.length) return "";
-    return '<h2 class="ish">얼굴 불일치 시도 <small>' + fails.length + '건 · 등록된 얼굴과 달라 막힌 시도예요. 대리 출근인지 사진으로 확인해 주세요.</small></h2>'
+    return '<h2 class="ish">얼굴 확인 실패 <small>' + fails.length + '건 · 기록되지 않은 시도예요. 대리 출근인지, 조명 문제인지 사진으로 확인해 주세요.</small></h2>'
       + fails.map(function (f) {
         var when = md(kd(f.t)).replace(/ \(.\)/, "") + " " + hm(f.t);
         var cap = f.branch + " " + when + " " + (f.kind === "in" ? "출근" : "퇴근") + " 시도";
         return '<div class="iss fail">' + thumb({ ph: f.ph }, cap)
-          + '<div class="who"><b>' + esc(f.branch) + " · " + when + '</b><span class="tag bad">' + (f.kind === "in" ? "출근" : "퇴근") + " 시도 막힘</span>"
+          + '<div class="who"><b>' + esc(f.branch) + " · " + when + '</b><span class="tag bad">' + (f.kind === "in" ? "출근" : "퇴근") + (f.scan ? " 시도 · 얼굴 못 찾음" : " 시도 막힘") + "</span>"
           + (f.off ? '<span class="tag off">오프라인</span>' : "")
-          + '<span class="mut">' + (f.guessName && f.score >= 0.3 ? "가장 비슷한 직원: " + esc(f.guessName) + " " + Math.round(100 * f.score) + "% (기준 50%)" : "등록된 직원 중 닮은 사람 없음") + "</span></div></div>";
+          + '<span class="mut">' + failWhy(f) + "</span></div></div>";
       }).join("");
+  }
+  var SCAN_WHY = { dark: "조명이 어두움", noface: "얼굴을 찾지 못함", multi: "여러 사람이 비침", far: "너무 멀리 있음", angle: "정면을 보지 않음", real: "진짜 얼굴 확인 점수가 낮음", blink: "눈 깜빡임을 못 봄", check: "얼굴 특징을 읽지 못함" };
+  function failWhy(f) {
+    var pct = function (v) { return Math.round(100 * v) + "%"; };
+    if (f.scan) return "기기에서 시간 초과 · " + (SCAN_WHY[f.scan] || "확인 못 함") + (f.bright != null ? " (밝기 " + f.bright + "/255)" : "");
+    if (f.why === "close") return "두 직원 사이에서 헷갈려 막음: " + esc(f.guessName || "?") + " " + pct(f.score) + ", 다음 직원 " + pct(f.second) + " (차이 12%p 이상이어야 기록)";
+    if (f.guessName && f.score >= 0.3) return "가장 비슷한 직원: " + esc(f.guessName) + " " + pct(f.score) + (f.why ? " (기준 62%)" : "");
+    return "등록된 직원 중 닮은 사람 없음";
   }
   function renderIssues(r) {
     if (!r.items.length && !(r.fails || []).length) { $("ilist").innerHTML = '<p class="ok-big">확인할 것이 없어요 ✓</p>'; return; }

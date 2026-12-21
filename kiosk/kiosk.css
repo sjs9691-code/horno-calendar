@@ -95,6 +95,10 @@ background:var(--card);border:1px solid var(--line);border-radius:14px;box-shado
 .count.tick{animation:tick .9s var(--ease)}
 @keyframes tick{from{transform:translate(-50%,-52%) scale(1.25);opacity:.4}to{transform:translate(-50%,-52%) scale(1);opacity:1}}
 .cmsg{position:absolute;left:0;right:0;bottom:calc(28px + var(--safe-b));text-align:center;font-size:19px;font-weight:500;padding:0 16px;text-shadow:0 1px 6px rgba(0,0,0,.6)}
+/* 어두우면 틀 바깥을 하얗게 켜서 화면을 조명처럼 쓴다 */
+.cam.lit .frame{border-color:#fff;box-shadow:0 0 0 100vmax #fff}
+.cam.lit .ctop,.cam.lit .cmsg{color:#1d1916;text-shadow:none}
+.cam.lit .camx{color:#1d1916;border-color:rgba(0,0,0,.35);background:rgba(255,255,255,.7)}
 .flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
 .flash.go{animation:flash .35s ease-out}
 @keyframes flash{from{opacity:.9}to{opacity:0}}

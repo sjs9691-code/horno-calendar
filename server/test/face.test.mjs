@@ -30,6 +30,27 @@ test("bestMatch: 1등이 기준 이상이고 2등과 차이가 나야 일치", (
   assert.equal(m.score, 1);
 });
 
+/* 2026-12-21 실제 매장 데이터: 다른 사람끼리도 0.42~0.59가 나와서 기준을 올림.
+   P에서 ±c만큼 떨어진 벡터의 유사도 = (0.8 - 1.6c) / 0.6 */
+const away = c => vec(i => (i % 2 ? c : -c));
+test("bestMatch(강화): 0.62 이상 + 2등과 0.12 이상 차이일 때만 인정, 이유(low/close)를 돌려줌", () => {
+  const P = vec(0);
+  const t = (a, b) => [{ staff: "sA", samples: [away(a)] }, { staff: "sB", samples: [away(b)] }];
+  let m = bestMatch(P, t(0.2375, 0.3));            // 0.70 vs 0.53 → 차이 0.17
+  assert.equal(m.score, 0.7); assert.equal(m.ok, true); assert.equal(m.why, null);
+  m = bestMatch(P, t(0.2375, 0.26));               // 0.70 vs 0.64 → 차이 0.06: 둘 사이에서 헷갈림
+  assert.equal(m.ok, false); assert.equal(m.why, "close"); assert.equal(m.staff, "sA");
+  m = bestMatch(P, t(0.275, 0.45));                // 0.60: 예전엔 통과, 이제는 낮음
+  assert.equal(m.score, 0.6); assert.equal(m.ok, false); assert.equal(m.why, "low");
+  assert.ok(THRESH >= 0.62 && GAP >= 0.12);
+});
+test("bestMatch(강화): 등록자가 1명뿐이면 0.65 이상이어야 인정", () => {
+  const P = vec(0);
+  assert.equal(bestMatch(P, [{ staff: "sA", samples: [away(0.26)] }]).ok, false, "0.64는 차단");
+  const m = bestMatch(P, [{ staff: "sA", samples: [away(0.2375)] }]);
+  assert.equal(m.ok, true); assert.equal(m.score, 0.7);
+});
+
 test("특징값 인코딩 왕복과 검증", () => {
   const a = vec(i => Math.sin(i) / 3);
   const back = decodeDesc(encodeDesc(a));

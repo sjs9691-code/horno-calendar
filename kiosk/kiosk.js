@@ -2,7 +2,9 @@
    흐름: [출근]/[퇴근] → 카메라 → 얼굴 검사(1명·크기·정면·가짜 얼굴 판별·깜빡임) → 특징값을 서버로 → 서버가 누구인지 찾음
          → 일치: 완료(5초 동안 '잘못 찍었어요') / 불일치: 막힘(불일치 시도로 남음) / 상태가 안 맞음: 물어보고 다시
    얼굴 인식 제외 직원(동의 거부)은 작은 링크에서 이름을 눌러 사진으로 찍는다.
-   얼굴 등록은 기기 메뉴(지점 이름 3초) → 점장 번호 → 직원 → 정면 3장.
+   얼굴 등록은 기기 메뉴(지점 이름 3초) → 점장 번호 → 직원 → 정면 5장(조금씩 다른 프레임).
+   어두우면 틀 바깥을 하얗게 켜서 조명으로 쓰고, 시간 안에 못 찍으면 이유·밝기를 본사에 남긴다.
+   판정은 서버가 한다(2026-12-21 강화: 애매하면 기록하지 않고 다시 찍기). 기기 쪽 가짜 얼굴 기준은 서버와 같은 0.5.
    인터넷이 끊기면 기기에 쌓아 두고(최대 30건) 연결되면 보낸다. 얼굴 비교는 그때 서버가 한다. */
 (function () {
   "use strict";
@@ -11,7 +13,8 @@
   var REFRESH_MS = 10 * 60e3, IDLE_MS = 20e3, TIMEOUT_MS = 15e3, SCAN_MS = 20e3, BLINK_HINT_MS = 4e3;
   // 시험 모드: localhost에서만 가짜 얼굴 판별·깜빡임 기준을 끈다(사진으로 시험하려고). 실제 주소에서는 항상 켜져 있다.
   var LOCAL = location.hostname === "localhost";
-  var TH = { conf: 0.6, size: 200, real: LOCAL ? 0 : 0.6, live: LOCAL ? 0 : 0.6, blink: !LOCAL, gapMs: 600, samples: 3 };
+  // dark: 얼굴 부분 평균 밝기(0~255)가 이보다 낮으면 어둡다고 안내 / same: 등록 샘플끼리 이보다 닮으면 같은 장면이라 다시 찍음
+  var TH = { conf: 0.6, size: 200, real: LOCAL ? 0 : 0.5, live: LOCAL ? 0 : 0.5, blink: !LOCAL, gapMs: 600, samples: 5, dark: 70, same: 0.97 };
   var $ = function (id) { return document.getElementById(id); };
 
   function load(k) { try { return JSON.parse(localStorage.getItem(k) || "null"); } catch (e) { return null; } }
@@ -36,6 +39,13 @@
       }, function () { clearTimeout(to); var e = new Error("인터넷 연결이 끊겼어요."); e.net = true; throw e; });
   }
   function rid() { var a = new Uint8Array(8); crypto.getRandomValues(a); return Array.prototype.map.call(a, function (x) { return ("0" + x.toString(16)).slice(-2); }).join(""); }
+  /* 서버(face.mjs similarity)와 같은 공식 — 등록 샘플이 서로 너무 같은지만 볼 때 쓴다 */
+  function similarity(a, b) {
+    if (!a || !b || a.length !== b.length || !a.length) return 0;
+    var sum = 0; for (var i = 0; i < a.length; i++) { var d = a[i] - b[i]; sum += d * d; }
+    var dist = Math.round(100 * 25 * sum) / 100; if (dist === 0) return 1;
+    return Math.round(100 * Math.max(Math.min((1 - Math.sqrt(dist) / 100 - 0.2) / 0.6, 1), 0)) / 100;
+  }
   function b64f(arr) { var u = new Uint8Array(new Float32Array(arr).buffer), s = ""; for (var i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }
 
   /* ---------- 화면 전환 ---------- */
@@ -142,7 +152,7 @@
       });
     });
   }
-  function closeCam() { if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; vid.srcObject = null; }
+  function closeCam() { if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; vid.srcObject = null; $("cam").classList.remove("lit"); }
   function camHelp(e) {
     var n = e && e.name;
     if (n === "NotAllowedError" || n === "SecurityError") return "카메라 사용이 막혀 있어요.\n기기 설정 → 브라우저(크롬·사파리) → 카메라를 ‘허용’으로 바꾼 뒤 다시 해 주세요.";
@@ -186,32 +196,66 @@
   var scanning = 0;
   function stopScan() { scanning++; }
   function setMsg(t) { if ($("cmsg").textContent !== t) $("cmsg").textContent = t; }
-  /* 조건이 모두 맞는 프레임을 기다렸다가 {desc, real, live, photo}를 돌려준다. needBlink=false면 깜빡임은 안 본다(등록용). */
+  /* 밝기(0~255): box(얼굴 영역, 영상 좌표)가 없으면 화면 전체 */
+  var lc = document.createElement("canvas"); lc.width = lc.height = 16;
+  var lg = lc.getContext("2d", { willReadFrequently: true });
+  function brightness(box) {
+    try {
+      var vw = vid.videoWidth, vh = vid.videoHeight, x = 0, y = 0, w = vw, h = vh;
+      if (box) { x = Math.max(0, box[0]); y = Math.max(0, box[1]); w = Math.min(vw - x, box[2]); h = Math.min(vh - y, box[3]); }
+      if (!(w > 0 && h > 0)) return null;
+      lg.drawImage(vid, x, y, w, h, 0, 0, 16, 16);
+      var d = lg.getImageData(0, 0, 16, 16).data, s = 0;
+      for (var i = 0; i < d.length; i += 4) s += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      return Math.round(s / 256);
+    } catch (e) { return null; }
+  }
+  var DARK_MSG = "조명이 어두워요. 밝은 쪽을 보거나 화면에 조금 더 가까이 와 주세요";
+  /* 조건이 모두 맞는 프레임을 기다렸다가 {desc, real, live, photo}를 돌려준다. needBlink=false면 깜빡임은 안 본다(등록용).
+     시간이 다 되면 마지막으로 막힌 이유(why)·밝기·점수를 붙인 timeout 오류를 낸다. 어두우면 틀 바깥을 하얗게 켠다. */
   function scan(needBlink) {
     var my = ++scanning, start = Date.now(), closedAt = 0, blinked = !needBlink || !TH.blink;
+    var last = { why: "noface", bright: null, real: null, live: null };
     return new Promise(function (resolve, reject) {
       (function loop() {
         if (my !== scanning) return reject(new Error("stop"));
-        if (Date.now() - start > SCAN_MS) return reject(new Error("timeout"));
+        if (Date.now() - start > SCAN_MS) { var to = new Error("timeout"); to.last = last; to.photo = vid.videoWidth ? snap() : null; return reject(to); }
         human.detect(vid).then(function (r) {
           if (my !== scanning) return reject(new Error("stop"));
           var faces = r.face || [], f = faces[0], g = (r.gesture || []).map(function (x) { return x.gesture; }), t = Date.now();
           var closed = g.indexOf("blink left eye") >= 0 || g.indexOf("blink right eye") >= 0;
           if (closed && !closedAt) closedAt = t;
           if (!closed && closedAt) { var d = t - closedAt; if (d >= 10 && d <= 800) blinked = true; closedAt = 0; }
-          var msg = "";
-          if (!faces.length) msg = "얼굴이 화면 가운데 오게 해 주세요";
-          else if (faces.length > 1) msg = "한 사람만 화면에 나와 주세요";
-          else if (Math.min(f.box[2], f.box[3]) < TH.size) msg = "조금 더 가까이 와 주세요";
-          else if (g.indexOf("facing center") < 0) msg = "화면 정면을 봐 주세요";
-          else if (!(f.score >= TH.conf) || !((f.real || 0) >= TH.real) || !((f.live || 0) >= TH.live) || !(f.embedding && f.embedding.length)) msg = "확인하는 중…";
-          else if (!blinked) msg = t - start > BLINK_HINT_MS ? "눈을 한 번 깜빡여 주세요" : "확인하는 중…";
+          var lum = brightness(faces.length === 1 ? f.box : null), dark = lum != null && lum < TH.dark;
+          if (dark) $("cam").classList.add("lit");
+          var why = "", msg = "";
+          if (!faces.length) { why = "noface"; msg = dark ? DARK_MSG : "얼굴이 화면 가운데 오게 해 주세요"; }
+          else if (faces.length > 1) { why = "multi"; msg = "한 사람만 화면에 나와 주세요"; }
+          else if (Math.min(f.box[2], f.box[3]) < TH.size) { why = "far"; msg = "조금 더 가까이 와 주세요"; }
+          else if (g.indexOf("facing center") < 0) { why = "angle"; msg = "화면 정면을 봐 주세요"; }
+          else if (!(f.score >= TH.conf) || !(f.embedding && f.embedding.length)) { why = dark ? "dark" : "check"; msg = dark ? DARK_MSG : "확인하는 중…"; }
+          else if (!((f.real || 0) >= TH.real) || !((f.live || 0) >= TH.live)) { why = dark ? "dark" : "real"; msg = dark ? DARK_MSG : "확인하는 중…"; }
+          else if (!blinked) { why = "blink"; msg = t - start > BLINK_HINT_MS ? "눈을 한 번 깜빡여 주세요" : "확인하는 중…"; }
           else return resolve({ desc: Array.prototype.slice.call(f.embedding), real: f.real || 0, live: f.live || 0, photo: snap() });
+          last = { why: why, bright: lum, real: f ? f.real || 0 : null, live: f ? f.live || 0 : null };
           setMsg(msg);
           setTimeout(loop, 40);
         }, reject);
       })();
     });
+  }
+  /* 시간 초과를 본사에 남긴다(원인 확인용). 실패해도 화면 흐름에는 영향 없음 */
+  function reportScan(kind, e) {
+    if (!e || !e.last || !e.photo || !navigator.onLine) return;
+    var l = e.last;
+    api("scanfail", { kind: kind, q: rid(), why: l.why, bright: l.bright, real: l.real, live: l.live, photo: e.photo }).catch(function () {});
+  }
+  function scanHelp(e) {
+    var why = e && e.last && e.last.why;
+    if (why === "dark") return "얼굴을 확인하지 못했어요.\n조명이 어두워요. 밝은 곳에서 화면 가까이 정면을 보고 다시 해 주세요.";
+    if (why === "blink") return "얼굴을 확인하지 못했어요.\n화면을 보면서 눈을 한 번 천천히 깜빡여 주세요.";
+    if (why === "far") return "얼굴을 확인하지 못했어요.\n화면에 조금 더 가까이 와서 다시 해 주세요.";
+    return "얼굴을 확인하지 못했어요.\n밝은 곳에서 화면 정면을 보고 다시 해 주세요.";
   }
 
   /* ---------- 얼굴로 찍기 ---------- */
@@ -233,7 +277,10 @@
     }).catch(function (e) {
       if (stale(my) || e.message === "stop") return;
       closeCam(); busy = false;
-      if (e.message === "timeout") alertBox("얼굴을 확인하지 못했어요.\n밝은 곳에서 화면 정면을 보고 다시 해 주세요.");
+      if (e.message === "timeout") {
+        reportScan(kind, e);
+        ask(scanHelp(e), [{ label: "다시 하기", pri: true, fn: function () { startFace(kind); } }, { label: "처음으로", fn: home }]);
+      }
       else alertBox(camHelp(e));
     });
   }
@@ -256,8 +303,8 @@
         { label: "퇴근으로 찍기", pri: true, fn: function () { resend("out", res); } }, { label: "출근으로 찍기", fn: function () { resend("in", res); } }, { label: "취소", fn: home }]);
       if (e.code === "nomatch") {
         fails++; tone(220, 0.25); buzz(200);
-        if (fails >= 3) { fails = 0; return alertBox("등록된 얼굴과 달라서 기록할 수 없어요.\n점장님께 말씀해 주세요."); }
-        return ask("얼굴이 확인되지 않았어요.\n화면 정면을 보고 다시 해 주세요.", [{ label: "다시 하기", pri: true, fn: function () { startFace(kind); } }, { label: "처음으로", fn: home }]);
+        if (fails >= 3) { fails = 0; return alertBox("여러 번 확인되지 않아 기록하지 않았어요.\n밝은 곳에서 다시 하거나 점장님께 말씀해 주세요."); }
+        return ask(e.message || "얼굴이 확인되지 않았어요.\n화면 정면을 보고 다시 해 주세요.", [{ label: "다시 하기", pri: true, fn: function () { startFace(kind); } }, { label: "처음으로", fn: home }]);
       }
       alertBox(e.message);
     });
@@ -405,18 +452,20 @@
     busy = true; idle(0);
     $("ctop").textContent = s.name + " 님 얼굴 등록 · 정면을 봐 주세요";
     setMsg(human ? "확인하는 중…" : "얼굴 인식 준비 중…"); show("cam");
-    var samples = [], my = ++attempt;
+    var samples = [], raw = [], my = ++attempt, retry = 0;
     Promise.all([openCam(), loadHuman()]).then(function () {
       if (stale(my)) throw new Error("stop");
-      return (function take() {
-        setMsg("찍는 중 " + (samples.length + 1) + " / " + TH.samples);
+      return (function take(again) {
+        setMsg("찍는 중 " + (samples.length + 1) + " / " + TH.samples + (again ? " · 고개를 아주 살짝 움직여 주세요" : ""));
         return scan(false).then(function (res) {
           if (stale(my)) throw new Error("stop");
-          samples.push(b64f(res.desc)); flash();
+          // 방금 찍은 것과 거의 같은 장면이면 버리고 다시(조금씩 다른 각도·표정이 있어야 조명이 바뀌어도 잘 맞는다). 20번 넘게 같으면 그냥 쓴다
+          if (retry < 20 && raw.some(function (p) { return similarity(p, res.desc) >= TH.same; })) { retry++; return new Promise(function (ok) { setTimeout(ok, 250); }).then(function () { return take(true); }); }
+          retry = 0; raw.push(res.desc); samples.push(b64f(res.desc)); flash();
           if (samples.length >= TH.samples) return null;
-          return new Promise(function (ok) { setTimeout(ok, TH.gapMs); }).then(take);
+          return new Promise(function (ok) { setTimeout(ok, TH.gapMs); }).then(function () { return take(false); });
         });
-      })();
+      })(false);
     }).then(function () {
       if (stale(my)) throw new Error("stop");
       closeCam(); setMsg("저장하는 중…");

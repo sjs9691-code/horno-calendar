@@ -190,15 +190,41 @@ test("리뷰: 점장 번호를 바꾸면 이미 받은 등록 권한은 바로 �
   assert.equal((await call("face.list", { et }, s.kt)).status, 401, "옛 권한으로 목록도 못 봄(번호 필요)");
 });
 
-test("리뷰: 등록자가 1명뿐이면 기준을 0.55로 올림", async () => {
+test("리뷰: 등록자가 1명뿐이면 기준을 0.65로 올림", async () => {
   const s = await setup();
   const et = (await call("face.list", { pin: "2468" }, s.kt)).body.et;
   await call("face.enroll", { et, staff: s.kim, samples: [near(A, 0.01, 1), near(A, 0.01, 2)] }, s.kt);
-  // A와의 유사도가 0.52(0.5 이상, 0.55 미만)인 얼굴 → 등록자 1명일 때는 차단
-  const weak = encodeDesc(vec(i => A(i) + (i % 2 ? -0.305 : 0.305)));
+  // A와의 유사도가 약 0.6(예전 기준이면 통과)인 얼굴 → 등록자 1명일 때는 차단
+  const weak = encodeDesc(vec(i => A(i) + (i % 2 ? -0.275 : 0.275)));
   const r = await facePunch(s.kt, "in", weak);
-  assert.equal(r.status, 403); assert.equal(r.body.code, "nomatch");
+  assert.equal(r.status, 403); assert.equal(r.body.code, "nomatch"); assert.equal(r.body.why, "low");
   assert.equal((await facePunch(s.kt, "in", near(A, 0.05))).status, 200);
+});
+
+test("오인식 방지: 1등이 기준을 넘어도 2등 직원과 차이가 작으면 기록하지 않고 '헷갈림'으로 막음", async () => {
+  const s = await enrolled();
+  // 김민지(A) 쪽으로 조금 더 닮았지만 이수현(B)과도 비슷한 얼굴: 예전 규칙(0.5·차이 0.03)이면 김민지로 기록됐을 값
+  const blend = encodeDesc(vec(i => 0.53 * A(i) + 0.47 * B(i))); // 김민지 약 0.71, 이수현 약 0.63
+  const r = await facePunch(s.kt, "in", blend);
+  assert.equal(r.status, 403); assert.equal(r.body.code, "nomatch"); assert.equal(r.body.why, "close");
+  assert.match(r.body.error, /다시/);
+  assert.equal([...att.m.keys()].filter(k => k.startsWith("p/")).length, 0, "아무 이름으로도 기록하지 않음");
+  const f = (await call("issues", { month: "2027-01" }, s.at)).body.fails[0];
+  assert.equal(f.why, "close"); assert.equal(f.guessName, "김민지"); assert.ok(f.second >= 0.5);
+});
+
+test("인식 실패(시간 초과) 기록: 이유·밝기·사진을 남기고 본사 확인할 것에 보임, 같은 요청은 한 번만", async () => {
+  const s = await enrolled();
+  const qq = q();
+  const r = await call("scanfail", { kind: "in", q: qq, why: "dark", bright: 31.7, real: 0.41, live: 0.9, photo: JPEG }, s.kt);
+  assert.equal(r.status, 200);
+  await call("scanfail", { kind: "in", q: qq, why: "dark", bright: 31.7, real: 0.41, live: 0.9, photo: JPEG }, s.kt);
+  assert.equal([...att.m.keys()].filter(k => k.startsWith("fail/")).length, 1);
+  assert.equal((await call("scanfail", { kind: "in", q: q(), why: "<script>", photo: JPEG }, s.kt)).status, 400, "정해진 이유만");
+  assert.equal((await call("scanfail", { kind: "in", q: q(), why: "dark" })).status, 401, "기기 연결 필요");
+  const f = (await call("issues", { month: "2027-01" }, s.at)).body.fails[0];
+  assert.equal(f.scan, "dark"); assert.equal(f.bright, 32); assert.equal(f.guessName, null);
+  assert.equal((await call("photo", { key: f.ph }, s.at)).status, 200);
 });
 
 test("리뷰: 깨진 템플릿 하나는 건너뛰고 나머지로 계속 인식", async () => {

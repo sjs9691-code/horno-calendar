@@ -126,12 +126,30 @@ async function loadTemplates(att, key, staffList) {
 }
 /* 불일치 시도: 출퇴근으로 기록하지 않고 사진과 함께 따로 남긴다 (대리 출근 시도 확인용)
    같은 요청(q)을 다시 보내면(오프라인 재전송 등 시각이 달라도) 한 번만 남긴다 */
-async function saveFail(att, dev, { t, kind, off, q, m, live, buf }, now) {
+async function saveFail(att, dev, { t, kind, off, q, buf, rec }, now) {
   const qq = q6(q), dir = `${kstDate(t)}/${dev.b}/`;
   if ((await att.list({ prefix: "fail/" + dir })).blobs.some(x => x.key.endsWith("_" + qq))) return;
   const tail = `${dir}${t36(t)}_${kind}_${qq}`;
   await att.set("fph/" + tail, buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length));
-  await att.setJSON("fail/" + tail, { t, kind, guess: m.staff, score: m.score, gap: m.gap, ...live, dev: dev.id, off, at: now });
+  await att.setJSON("fail/" + tail, { t, kind, ...rec, dev: dev.id, off, at: now });
+}
+/* 기기에서 얼굴 검사를 끝내지 못하고 시간이 다 된 경우(어두움·얼굴 못 찾음 등). 원인을 보려고 이유·밝기·사진을 남긴다 */
+const SCAN_WHY = ["dark", "noface", "multi", "far", "angle", "real", "blink", "check"];
+async function scanFail(att, dev, body, now) {
+  const kind = body.kind === "in" || body.kind === "out" ? body.kind : fail(400, "출근인지 퇴근인지 골라 주세요.");
+  const q = String(body.q || "");
+  if (!/^[0-9a-z]{6,64}$/i.test(q)) fail(400, "요청 형식이 잘못됐어요.");
+  if (!SCAN_WHY.includes(body.why)) fail(400, "실패 이유가 잘못됐어요.");
+  const buf = photoOf(body), b = Number(body.bright);
+  await saveFail(att, dev, { t: now, kind, off: false, q, buf,
+    rec: { scan: body.why, bright: body.bright != null && Number.isFinite(b) ? Math.round(Math.min(255, Math.max(0, b))) : null,
+      real: body.real == null ? null : num(body.real), live: body.live == null ? null : num(body.live) } }, now);
+  return { ok: true };
+}
+function photoOf(body) {
+  const buf = typeof body.photo === "string" ? Buffer.from(body.photo, "base64") : Buffer.alloc(0);
+  if (buf.length < 500 || buf.length > PHOTO_MAX || buf[0] !== 0xff || buf[1] !== 0xd8 || buf[2] !== 0xff) fail(400, "사진이 제대로 찍히지 않았어요. 다시 찍어 주세요.");
+  return buf;
 }
 /* 점장 번호 확인. 동시에 몰아서 보내도 막히게, 시도 키를 먼저 쓰고 센 다음 비교한다(맞으면 그 키는 지운다). */
 async function checkPin(att, dev, pin, secret, now) {
@@ -202,8 +220,7 @@ async function punch(att, dev, body, now, key) {
   const kind = body.kind === "in" || body.kind === "out" ? body.kind : fail(400, "출근인지 퇴근인지 골라 주세요.");
   const q = String(body.q || "");
   if (!/^[0-9a-z]{6,64}$/i.test(q)) fail(400, "요청 형식이 잘못됐어요.");
-  const buf = typeof body.photo === "string" ? Buffer.from(body.photo, "base64") : Buffer.alloc(0);
-  if (buf.length < 500 || buf.length > PHOTO_MAX || buf[0] !== 0xff || buf[1] !== 0xd8 || buf[2] !== 0xff) fail(400, "사진이 제대로 찍히지 않았어요. 다시 찍어 주세요.");
+  const buf = photoOf(body);
   let t = now, off = false;
   if (body.dt != null) { off = true; const dt = Number(body.dt); if (Number.isFinite(dt) && dt >= now - OFFLINE_BACK && dt <= now + OFFLINE_AHEAD) t = Math.floor(dt); }
   const list = await getStaff(att);
@@ -216,7 +233,12 @@ async function punch(att, dev, body, now, key) {
     const templates = await loadTemplates(att, key, list.filter(s => s.b === dev.b && s.on && !s.nf));
     if (!templates.length) fail(403, "이 지점에 얼굴을 등록한 직원이 없어요. 점장님께 말씀해 주세요.", { code: "noface" });
     const m = bestMatch(desc, templates), live = { real: num(body.real), live: num(body.live) };
-    if (!m.ok) { await saveFail(att, dev, { t, kind, off, q, m, live, buf }, now); fail(403, "얼굴이 확인되지 않았어요.", { code: "nomatch" }); }
+    if (!m.ok) {
+      await saveFail(att, dev, { t, kind, off, q, buf, rec: { guess: m.staff, score: m.score, gap: m.gap, why: m.why, ...live } }, now);
+      fail(403, m.why === "close"
+        ? "다른 직원과 얼굴이 비슷하게 나와서 기록하지 않았어요.\n밝은 쪽에서 화면 정면을 보고 다시 해 주세요."
+        : "등록된 얼굴과 충분히 닮지 않았어요.\n밝은 곳에서 화면 정면을 보고 다시 해 주세요.", { code: "nomatch", why: m.why });
+    }
     staff = list.find(s => s.id === m.staff);
     face = { score: m.score, gap: m.gap, ...live };
   } else {
@@ -417,7 +439,9 @@ async function issues(att, body, now) {
   const fails = blobs.map((x, i) => {
     const v = vals[i], m = FAIL_RE.exec(x.key);
     if (!v || !m) return null;
-    return { key: x.key, b: m[2], branch: BR[m[2]], t: v.t, kind: v.kind, off: !!v.off, score: v.score, gap: v.gap, real: v.real ?? null, live: v.live ?? null,
+    const scored = typeof v.score === "number" && typeof v.gap === "number";
+    return { key: x.key, b: m[2], branch: BR[m[2]], t: v.t, kind: v.kind, off: !!v.off, score: v.score ?? null, gap: v.gap ?? null, real: v.real ?? null, live: v.live ?? null,
+      second: scored ? Math.round(100 * (v.score - v.gap)) / 100 : null, why: v.why || null, scan: v.scan || null, bright: v.bright ?? null,
       guess: v.guess || null, guessName: v.guess ? names.get(v.guess) || "(지워진 직원)" : null, ph: "fph" + x.key.slice(4) };
   }).filter(Boolean).sort((a, b) => b.t - a.t);
   return { month, items, fails };
@@ -447,7 +471,7 @@ export async function handle(req, ctx, { att, cal, now: clock = Date.now, faceKe
 
     const secret = await secretOf(att);
     const tok = unsign(secret, (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, ""));
-    const KIOSK = ["roster", "punch", "undo", "face.list", "face.enroll"];
+    const KIOSK = ["roster", "punch", "undo", "face.list", "face.enroll", "scanfail"];
     if (KIOSK.includes(body.a)) {
       if (!tok || tok.r !== "k") fail(401, "매장 기기 연결이 필요해요.");
       const dev = await att.get("dev/" + tok.d, { type: "json" });
@@ -456,6 +480,7 @@ export async function handle(req, ctx, { att, cal, now: clock = Date.now, faceKe
       if (body.a === "punch") return reply(req, 200, await punch(att, dev, body, now, faceKey));
       if (body.a === "face.list") return reply(req, 200, await faceList(att, dev, body, now, secret));
       if (body.a === "face.enroll") return reply(req, 200, await faceEnroll(att, dev, body, now, secret, faceKey));
+      if (body.a === "scanfail") return reply(req, 200, await scanFail(att, dev, body, now));
       return reply(req, 200, await undo(att, dev, body, now));
     }
 
