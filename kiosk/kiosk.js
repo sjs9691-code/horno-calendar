@@ -312,7 +312,13 @@
   }
 
   /* ---------- 얼굴로 찍기 ---------- */
-  var busy = false, fails = 0;
+  var busy = false, fails = 0, failAt = 0;
+  /* 얼굴이 두 번 안 되면 이름+사진으로 찍는 길을 보여 준다(출퇴근 기록이 빠지지 않게). 3분 쉬면 다시 처음부터 센다 */
+  function failed() { if (Date.now() - failAt > 3 * 60e3) fails = 0; failAt = Date.now(); return ++fails; }
+  function failBtns(kind, n) {
+    var again = { label: "다시 하기", pri: n < 2, fn: function () { startFace(kind); } }, home0 = { label: "처음으로", fn: home };
+    return n < 2 ? [again, home0] : [{ label: "이름으로 찍기 (사진 남김)", pri: true, fn: function () { openByName(kind); } }, again, home0];
+  }
   function startFace(kind) {
     if (busy) return;
     busy = true; idle(0); keepAwake(); tone(880, 0.05);
@@ -332,7 +338,7 @@
       closeCam(); busy = false;
       if (e.message === "timeout") {
         reportScan(kind, e);
-        ask(scanHelp(e), [{ label: "다시 하기", pri: true, fn: function () { startFace(kind); } }, { label: "처음으로", fn: home }]);
+        ask(scanHelp(e), failBtns(kind, failed()));
       }
       else alertBox(camHelp(e));
     });
@@ -355,10 +361,10 @@
       if (e.code === "notin") return ask(d.name + " 님은 오늘 출근 기록이 없어요.\n어떻게 찍을까요?", [
         { label: "퇴근으로 찍기", pri: true, fn: function () { resend("out", res); } }, { label: "출근으로 찍기", fn: function () { resend("in", res); } }, { label: "취소", fn: home }]);
       if (e.code === "nomatch") {
-        fails++; tone(220, 0.25); buzz(200);
-        if (fails >= 3) { fails = 0; return alertBox("여러 번 확인되지 않아 기록하지 않았어요.\n밝은 곳에서 다시 하거나 점장님께 말씀해 주세요."); }
-        return ask(e.message || "얼굴이 확인되지 않았어요.\n화면 정면을 보고 다시 해 주세요.", [{ label: "다시 하기", pri: true, fn: function () { startFace(kind); } }, { label: "처음으로", fn: home }]);
+        tone(220, 0.25); buzz(200);
+        return ask(e.message || "얼굴이 확인되지 않았어요.\n화면 정면을 보고 다시 해 주세요.", failBtns(kind, failed()));
       }
+      if (e.code === "noface") return ask("이 지점에 등록된 얼굴이 아직 없어요.\n이름을 눌러 사진으로 찍어 주세요.", failBtns(kind, 2));
       alertBox(e.message);
     });
   }
@@ -374,10 +380,13 @@
   $("camx").addEventListener("click", home);
 
   /* ---------- 얼굴 인식 제외 직원: 이름 → 사진 ---------- */
-  var cur = null;
-  function openNf() {
+  var cur = null, byName = null;   // byName: 얼굴이 안 돼서 이름으로 찍는 중이면 "in"|"out"
+  function openByName(kind) { byName = kind; nameList(function (s) { return !s.nf; }, "이름을 눌러 주세요", "본인 이름만 눌러 주세요. 사진이 함께 남고 본사가 확인해요."); }
+  function openNf() { byName = null; nameList(function (s) { return s.nf; }, "얼굴 인식 제외 직원", "본사가 지정한 직원만 이름으로 찍을 수 있어요."); }
+  function nameList(want, title, hint) {
+    $("nfl-t").textContent = title; $("nfl").querySelector(".hint").textContent = hint;
     var g = $("g-nf"); g.textContent = "";
-    merged().filter(function (s) { return s.nf; }).forEach(function (s) {
+    merged().filter(want).forEach(function (s) {
       var b = document.createElement("button"); b.type = "button"; b.className = "card" + (s.since ? " on" : "");
       var n = document.createElement("b"); n.textContent = s.name; b.appendChild(n);
       var sub = document.createElement("span"); sub.textContent = s.since ? hm(s.since) + " 출근 · 근무 중" : s.left ? hm(s.left) + " 퇴근" : "출근 전"; b.appendChild(sub);
@@ -389,7 +398,7 @@
   $("nfLink").addEventListener("click", openNf);
   function pick(s) {
     cur = s; tone(880, 0.05);
-    var kind = s.since ? "out" : "in";
+    var kind = byName || (s.since ? "out" : "in");
     $("cname").textContent = s.name;
     $("cstate").textContent = s.since ? "지금 근무 중 · " + hm(s.since) + " 출근" : "아직 출근 전이에요";
     $("cstate").className = "cstate" + (s.since ? " on" : "");
@@ -411,14 +420,14 @@
   function shoot(kind) {
     if (busy || !cur) return;
     busy = true; idle(0);
-    var s = cur;
+    var s = cur, fb = !s.nf;
     $("ctop").textContent = s.name + " 님 " + (kind === "in" ? "출근" : "퇴근") + " · 화면을 봐 주세요";
     setMsg(""); show("cam");
     openCam().then(function () { return countdown(3); }).then(function () {
       var photo = snap(); flash(); closeCam(); setMsg("기록하는 중…");
-      var it = { staff: s.id, kind: kind, photo: photo, q: rid(), dt: Date.now(), name: s.name };
-      return api("punch", { staff: it.staff, kind: kind, photo: photo, q: it.q }).then(function (r) {
-        R = r.roster; skew = r.roster.now - Date.now();
+      var it = { staff: s.id, kind: kind, photo: photo, q: rid(), dt: Date.now(), name: s.name, fb: fb };
+      return api("punch", { staff: it.staff, kind: kind, photo: photo, q: it.q, fb: fb }).then(function (r) {
+        fails = 0; R = r.roster; skew = r.roster.now - Date.now();
         doneScr({ name: r.name, kind: kind, t: r.t, min: r.min, undo: function () { return api("undo", { leaf: r.leaf }).then(function (u) { R = u.roster; }); } });
       }, function (e) {
         if (e.net) { Q.push(it); while (Q.length > QMAX) Q.shift(); save(QKEY, Q); doneScr({ name: s.name, kind: kind, t: nowS(), queued: true, undo: queuedUndo(it) }); }
@@ -464,7 +473,7 @@
     (function next() {
       if (!Q.length) { flushing = false; inflight = null; refresh(); return; }
       var it = Q[0]; inflight = it.q;
-      var body = it.desc ? { kind: it.kind, desc: it.desc, photo: it.photo, q: it.q, dt: it.dt, real: it.real, live: it.live } : { staff: it.staff, kind: it.kind, photo: it.photo, q: it.q, dt: it.dt };
+      var body = it.desc ? { kind: it.kind, desc: it.desc, photo: it.photo, q: it.q, dt: it.dt, real: it.real, live: it.live } : { staff: it.staff, kind: it.kind, photo: it.photo, q: it.q, dt: it.dt, fb: !!it.fb };
       api("punch", body).then(function () { inflight = null; drop(it.q); next(); }, function (e) {
         inflight = null;
         if (e.status === 401) { flushing = false; unpair(e.message); return; }
@@ -492,15 +501,20 @@
     staff.forEach(function (s) {
       var b = document.createElement("button"); b.type = "button"; b.className = "card" + (s.fc ? " on" : "") + (s.nf ? " dim" : "");
       var n = document.createElement("b"); n.textContent = s.name; b.appendChild(n);
-      var sub = document.createElement("span"); sub.textContent = s.nf ? "얼굴 인식 제외" : s.fc ? "등록됨 ✓ (누르면 다시 등록)" : "미등록"; b.appendChild(sub);
+      var sub = document.createElement("span"); sub.textContent = s.nf ? "얼굴 인식 제외" : s.fc ? "등록됨 ✓ (누르면 추가·다시 등록)" : "미등록"; b.appendChild(sub);
       b.disabled = !!s.nf;
-      b.addEventListener("click", function () { enroll(s); });
+      b.addEventListener("click", function () {
+        if (!s.fc) return enroll(s);
+        ask(s.name + " 님은 이미 등록돼 있어요.\n잘 인식되지 않으면 지금 밝기에서 얼굴을 추가해 주세요.", [
+          { label: "얼굴 추가하기 (기존 유지)", pri: true, fn: function () { enroll(s, true); } },
+          { label: "처음부터 다시 등록", fn: function () { enroll(s); } }, { label: "목록으로", fn: refreshEnroll }]);
+      });
       g.appendChild(b);
     });
     show("elist"); idle(5 * 60e3);
   }
   function refreshEnroll() { return api("face.list", { et: ET }).then(function (r) { ET = r.et; renderEnroll(r.staff); }, function (e) { alertBox(e.message, openEnroll); }); }
-  function enroll(s) {
+  function enroll(s, add) {
     if (busy) return;
     busy = true; idle(0);
     $("ctop").textContent = s.name + " 님 얼굴 등록 · 정면을 봐 주세요";
@@ -532,18 +546,18 @@
     }).then(function () {
       if (stale(my)) throw new Error("stop");
       closeCam(); setMsg("저장하는 중…");
-      return api("face.enroll", { et: ET, staff: s.id, samples: shots.map(function (p) { return b64f(p.desc); }) }).then(function () {
+      return api("face.enroll", { et: ET, staff: s.id, add: !!add, samples: shots.map(function (p) { return b64f(p.desc); }) }).then(function () {
         busy = false; tone(988, 0.08); tone(1318, 0.12, 0.09);
-        ask(s.name + " 님 얼굴을 등록했어요.", [{ label: "목록으로", pri: true, fn: refreshEnroll }]);
+        ask(s.name + (add ? " 님 얼굴을 추가했어요." : " 님 얼굴을 등록했어요."), [{ label: "목록으로", pri: true, fn: refreshEnroll }]);
       }, function (e) {
         busy = false;
         if (e.code === "pin") return alertBox("시간이 지났어요. 점장 번호를 다시 넣어 주세요.", openEnroll);
-        ask(e.message, [{ label: "다시 찍기", pri: true, fn: function () { enroll(s); } }, { label: "목록으로", fn: refreshEnroll }]);
+        ask(e.message, [{ label: "다시 찍기", pri: true, fn: function () { enroll(s, add); } }, { label: "목록으로", fn: refreshEnroll }]);
       });
     }).catch(function (e) {
       if (stale(my) || e.message === "stop") return;
       closeCam(); busy = false;
-      if (e.message === "timeout") ask(scanHelp(e), [{ label: "다시 찍기", pri: true, fn: function () { enroll(s); } }, { label: "목록으로", fn: refreshEnroll }]);
+      if (e.message === "timeout") ask(scanHelp(e), [{ label: "다시 찍기", pri: true, fn: function () { enroll(s, add); } }, { label: "목록으로", fn: refreshEnroll }]);
       else alertBox(camHelp(e), refreshEnroll);
     });
   }

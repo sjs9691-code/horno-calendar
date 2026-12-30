@@ -9,7 +9,7 @@ export const THRESH = 0.62;       // 이 이상이어야 같은 사람
 export const SOLO = 0.65;         // 비교할 다른 직원이 없을 때(등록자 1명)는 2등 차이 규칙이 의미 없으니 기준을 올린다
 export const GAP = 0.12;          // 1등과 2등(다른 직원)의 차이가 이 이상이어야 인정
 export const ENROLL_SELF = 0.6;   // 등록 샘플끼리 이 이상 닮아야 함
-export const ENROLL_OTHER = 0.5;  // 같은 지점 다른 직원과 이 이상 닮으면 등록 거절
+export const ENROLL_OTHER = 0.62; // 같은 지점 다른 직원과 전체적으로(중앙값) 이 이상 닮으면 등록 거절. 다른 사람끼리도 0.59까지 나와서 출퇴근 기준과 같게 둔다
 const LEN_MIN = 128, LEN_MAX = 2048;
 
 export function similarity(a, b, o = MATCH) {
@@ -20,6 +20,12 @@ export function similarity(a, b, o = MATCH) {
   if (dist === 0) return 1;
   const norm = (1 - Math.sqrt(dist) / 100 - o.min) / (o.max - o.min);
   return Math.round(100 * Math.max(Math.min(norm, 1), 0)) / 100;
+}
+
+/* 두 사람의 샘플 묶음이 전체적으로 얼마나 닮았는지(모든 짝의 중앙값). 한 장만 우연히 닮은 것에 흔들리지 않는다 */
+export function groupSimilarity(as, bs) {
+  const v = as.flatMap(a => bs.map(b => similarity(a, b))).sort((x, y) => x - y), h = v.length >> 1;
+  return !v.length ? 0 : v.length % 2 ? v[h] : (v[h - 1] + v[h]) / 2;
 }
 
 /* templates: [{staff, samples:[number[]]}] → 가장 비슷한 직원과 2등과의 차이

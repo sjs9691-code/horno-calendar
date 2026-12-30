@@ -252,3 +252,79 @@ test("FACE_KEY가 없으면 얼굴 기능은 503", async () => {
   assert.equal((await call("face.enroll", { et, staff: s.kim, samples: [near(A, 0.01, 1), near(A, 0.01, 2)] }, s.kt, null)).status, 503);
   assert.equal((await call("punch", { kind: "in", desc: near(A, 0.01), photo: JPEG, q: q() }, s.kt, null)).status, 503);
 });
+
+/* 2026-12-29 신용산·마포: 서로 다른 직원이 0.5를 넘어 등록이 막혔다. off만큼 떨어뜨리면 유사도가 정해진다(0.2937 → 0.55) */
+const shift = (off, seed) => encodeDesc(vec(i => A(i) + off + 0.01 * Math.sin((i + seed) * 12.9898)));
+async function enrollLee(samples) {
+  const s = await setup();
+  const et = (await call("face.list", { pin: "2468" }, s.kt)).body.et;
+  await call("face.enroll", { et, staff: s.kim, samples: [near(A, 0.01, 1), near(A, 0.01, 2), near(A, 0.01, 3)] }, s.kt);
+  return { s, r: await call("face.enroll", { et, staff: s.lee, samples }, s.kt) };
+}
+test("등록: 다른 사람끼리도 나오는 정도(0.55)로 닮으면 등록된다", async () => {
+  const { r } = await enrollLee([shift(0.2937, 4), shift(0.2937, 5), shift(0.2937, 6)]);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+});
+test("등록: 5장 가운데 1장만 우연히 많이 닮아도 막지 않는다", async () => {
+  const { r } = await enrollLee([shift(0.2, 4), shift(0.2937, 5), shift(0.2937, 6), shift(0.2937, 7), shift(0.2937, 8)]);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+});
+test("등록: 전체적으로 같은 사람 수준(0.7)이면 여전히 막는다", async () => {
+  const { r } = await enrollLee([shift(0.237, 4), shift(0.237, 5), shift(0.237, 6)]);
+  assert.equal(r.status, 409); assert.equal(r.body.code, "similar");
+});
+test("두 이름에 같은 얼굴이 등록돼 있어도 출근은 기록되지 않는다", async () => {
+  const { bestMatch, decodeDesc } = await import("../netlify/lib/face.mjs");
+  const a = [1, 2, 3].map(n => decodeDesc(near(A, 0.01, n))), b = [4, 5, 6].map(n => decodeDesc(near(A, 0.01, n)));
+  const m = bestMatch(decodeDesc(near(A, 0.01, 9)), [{ staff: "x", samples: a }, { staff: "y", samples: b }]);
+  assert.equal(m.ok, false); assert.equal(m.why, "close");
+});
+
+/* 2026-12-30: 얼굴이 안 되면 이름+사진으로 남기기(fb), 다른 조명 얼굴 추가 등록(add) */
+const byNameFb = (s, extra = {}) => call("punch", { staff: s.kim, kind: "in", photo: JPEG, q: q(), fb: true, ...extra }, s.kt);
+test("이름+사진(fb): 얼굴 등록된 직원은 방금 두 번 실패한 뒤에만, '사진만' 기록으로 남는다", async () => {
+  const s = await enrolled();
+  assert.equal((await byNameFb(s)).body.code, "needface", "실패 없이 바로는 안 됨");
+  await facePunch(s.kt, "in", STRANGER);
+  assert.equal((await byNameFb(s)).body.code, "needface", "한 번으로는 안 됨");
+  await call("scanfail", { kind: "in", q: q(), why: "blink", photo: JPEG }, s.kt);
+  const r = await byNameFb(s);
+  assert.equal(r.status, 200, JSON.stringify(r.body)); assert.equal(r.body.name, "김민지"); assert.ok(r.body.leaf.includes("_l_"));
+  assert.equal(JSON.parse(att.m.get([...att.m.keys()].find(k => k.startsWith("p/")))).fb, true);
+  assert.ok([...att.m.keys()].some(k => k.startsWith("ph/")), "사진이 남는다");
+});
+test("이름+사진(fb): 10분 지난 실패는 치지 않고, fb 표시가 없으면 예전처럼 막는다", async () => {
+  const s = await enrolled();
+  await facePunch(s.kt, "in", STRANGER); await facePunch(s.kt, "in", STRANGER);
+  assert.equal((await call("punch", { staff: s.kim, kind: "in", photo: JPEG, q: q() }, s.kt)).body.code, "needface");
+  clock += 11 * M;
+  assert.equal((await byNameFb(s)).body.code, "needface");
+});
+test("이름+사진(fb): 얼굴을 아직 등록하지 않은 직원은 바로 된다", async () => {
+  const s = await setup();
+  assert.equal((await byNameFb(s)).status, 200);
+});
+test("이름+사진(fb): 인터넷이 끊겨 쌓였던 것은 버리지 않고 찍은 시각으로 기록한다", async () => {
+  const s = await enrolled(), dt = clock - 60 * M;
+  const r = await byNameFb(s, { dt });
+  assert.equal(r.status, 200); assert.equal(r.body.t, dt); assert.equal(r.body.off, true);
+});
+test("추가 등록: 기존 얼굴을 지우지 않고 더해서, 두 조명 모두 인식한다", async () => {
+  const s = await enrolled();
+  const day = n => shift(0.25, n);
+  assert.equal((await facePunch(s.kt, "in", day(20))).status === 200 && (await facePunch(s.kt, "in", shift(0.3, 20))).status, 403, "전에는 낮 얼굴이 안 됨");
+  const r = await call("face.enroll", { et: s.et, staff: s.kim, add: true, samples: [shift(0.29, 4), shift(0.29, 5), shift(0.29, 6)] }, s.kt);
+  assert.equal(r.status, 200, JSON.stringify(r.body)); assert.equal(r.body.added, true);
+  clock += 5 * M;
+  assert.equal((await facePunch(s.kt, "in", shift(0.3, 21), { confirm: true })).body.name, "김민지");
+  clock += 5 * M;
+  assert.equal((await facePunch(s.kt, "in", near(A, 0.02, 30), { confirm: true })).body.name, "김민지", "예전 조명도 그대로");
+});
+test("추가 등록: 기존 얼굴과 전혀 다르면 거절하고 기존 것을 지킨다", async () => {
+  const s = await setup();
+  const et = (await call("face.list", { pin: "2468" }, s.kt)).body.et;
+  await call("face.enroll", { et, staff: s.kim, samples: [near(A, 0.01, 1), near(A, 0.01, 2)] }, s.kt);
+  const before = att.m.get("face/" + s.kim);
+  const r = await call("face.enroll", { et, staff: s.kim, add: true, samples: [near(B, 0.01, 1), near(B, 0.01, 2)] }, s.kt);
+  assert.equal(r.status, 409); assert.equal(r.body.code, "differs"); assert.equal(att.m.get("face/" + s.kim), before);
+});

@@ -10,13 +10,14 @@ import {
   BR, BIDS, kstDate, kstMonth, addDays, prevMonth, nextMonth, DATE_RE, MONTH_RE, STAFF_RE,
   q6, leafOf, parseLeaf, punchKey, photoKey, parseKey, applyFixes, pairShifts, isDup, working
 } from "../lib/att-core.mjs";
-import { bestMatch, similarity, decodeDesc, encodeDesc, seal, open, keyFrom, ENROLL_SELF, ENROLL_OTHER } from "../lib/face.mjs";
+import { bestMatch, similarity, groupSimilarity, decodeDesc, encodeDesc, seal, open, keyFrom, ENROLL_SELF, ENROLL_OTHER } from "../lib/face.mjs";
 
 export const config = { path: "/att" };
 
 const ORIGINS = new Set(["https://sjs9691-code.github.io"]);
 const ADMIN_MS = 7 * 864e5, MAX_FAIL = 10, LOCK_MS = 15 * 60e3, PAIR_MS = 10 * 60e3, UNDO_MS = 2 * 60e3;
 const PHOTO_MAX = 200_000, OFFLINE_BACK = 24 * 3600e3, OFFLINE_AHEAD = 5 * 60e3, ENROLL_MS = 15 * 60e3, LIVE_MIN = 0.5;
+const FB_FAILS = 2, FB_MS = 10 * 60e3, SAMPLES_MAX = 10, ADD_MIN = 0.45;
 
 class HttpError extends Error { constructor(status, msg, extra) { super(msg); this.status = status; this.extra = extra; } }
 const fail = (status, msg, extra) => { throw new HttpError(status, msg, extra); };
@@ -192,11 +193,20 @@ async function faceEnroll(att, dev, body, now, secret, key) {
   // 한 사람이 다른 이름으로 또 등록하는 것(대리 출근 준비)을 막는다
   const others = await loadTemplates(att, key, list.filter(s => s.b === dev.b && s.on && s.id !== staff.id));
   for (const o of others) {
-    const sc = Math.max(...samples.flatMap(a => o.samples.map(b => similarity(a, b))));
+    const sc = groupSimilarity(samples, o.samples);
     if (sc >= ENROLL_OTHER) fail(409, `이미 등록된 '${list.find(s => s.id === o.staff).name}' 님과 얼굴이 같아 보여요. 본인이 맞는지 확인해 주세요.`, { code: "similar" });
   }
-  await att.setJSON("face/" + staff.id, seal({ samples: samples.map(encodeDesc), at: now, dev: dev.id }, key));
-  return { ok: true, name: staff.name };
+  // 추가 등록(add): 저녁에 등록한 얼굴은 낮에 점수가 크게 떨어진다(2026-12-30 성수 실데이터). 기존 것을 지우지 않고 더한다
+  let keep = [];
+  if (body.add === true) {
+    const [mine] = await loadTemplates(att, key, [staff]);
+    if (mine && mine.samples[0].length === samples[0].length) {
+      if (Math.max(...samples.flatMap(a => mine.samples.map(b => similarity(a, b)))) < ADD_MIN) fail(409, `전에 등록한 ${staff.name} 님 얼굴과 너무 달라요. 본인이 맞으면 '처음부터 다시 등록'을 눌러 주세요.`, { code: "differs" });
+      keep = mine.samples.slice(-(SAMPLES_MAX - samples.length));
+    }
+  }
+  await att.setJSON("face/" + staff.id, seal({ samples: [...keep, ...samples].map(encodeDesc), at: now, dev: dev.id }, key));
+  return { ok: true, name: staff.name, added: keep.length > 0 };
 }
 
 /* ---------- 매장 기기 ---------- */
@@ -211,9 +221,17 @@ async function pair(att, ip, body, now) {
   return { token: sign(await secretOf(att), { r: "k", d: dev.id, b: dev.b }), b: dev.b, branch: BR[dev.b] };
 }
 
+/* 얼굴이 안 될 때 이름+사진으로 남기는 길(fb). 출퇴근 기록이 아예 빠지는 것을 막는다.
+   얼굴을 등록한 직원은 이 지점에서 방금(10분) 두 번 이상 실패한 뒤에만 된다. 본사 화면에는 '사진만'으로 보인다. */
+async function fbOk(att, dev, staff, t) {
+  if (!(await att.get("face/" + staff.id, { type: "json" }))) return true;
+  const { blobs } = await att.list({ prefix: `fail/` + `${kstDate(t)}/${dev.b}/` });
+  return blobs.filter(x => { const ft = parseInt(x.key.split("/")[3].slice(0, 9), 36); return ft <= t && t - ft <= FB_MS; }).length >= FB_FAILS;
+}
+
 /* 출퇴근 찍기
    - 얼굴 방식(기본): desc(특징값)를 보내면 같은 지점 직원 중 누구인지 찾는다. 다르면 불일치로 남기고 403.
-   - 이름 방식: staff를 보낸다. 얼굴 인식 제외(nf) 직원만 쓸 수 있다.
+   - 이름 방식: staff를 보낸다. 얼굴 인식 제외(nf) 직원, 또는 얼굴이 계속 안 된 직원(fb)만 쓸 수 있다.
    - 얼굴 방식 실시간 기록은 상태가 안 맞으면(이미 출근했는데 출근 등) 409로 먼저 묻고, confirm:true면 그대로 기록한다.
      오프라인으로 쌓였던 기록은 물을 사람이 없으니 그대로 기록한다. */
 async function punch(att, dev, body, now, key) {
@@ -224,7 +242,7 @@ async function punch(att, dev, body, now, key) {
   let t = now, off = false;
   if (body.dt != null) { off = true; const dt = Number(body.dt); if (Number.isFinite(dt) && dt >= now - OFFLINE_BACK && dt <= now + OFFLINE_AHEAD) t = Math.floor(dt); }
   const list = await getStaff(att);
-  let staff, face = null;
+  let staff, face = null, fb = false;
   if (body.desc != null) {
     needKey(key);
     const desc = decodeDesc(body.desc) || fail(400, "얼굴 정보를 읽지 못했어요. 다시 해 주세요.");
@@ -244,7 +262,8 @@ async function punch(att, dev, body, now, key) {
   } else {
     staff = list.find(s => s.id === body.staff);
     if (!staff || staff.b !== dev.b || !staff.on) fail(400, "명단에 없는 직원이에요. 화면을 새로고침해 주세요.");
-    if (!staff.nf) fail(403, "얼굴로 찍어 주세요. 이름으로는 얼굴 인식 제외 직원만 찍을 수 있어요.", { code: "needface" });
+    fb = !staff.nf && body.fb === true && (off || await fbOk(att, dev, staff, t));
+    if (!staff.nf && !fb) fail(403, "얼굴로 찍어 주세요. 이름으로는 얼굴 인식 제외 직원만 찍을 수 있어요.", { code: "needface" });
   }
   const d = kstDate(t), y = addDays(d, -1);
   const { raw, fixes, eff } = await effective(att, { dates: [y, d, addDays(d, 1)], months: [kstMonth(t), y.slice(0, 7)], b: dev.b });
@@ -260,7 +279,7 @@ async function punch(att, dev, body, now, key) {
     if (isDup(eff, staff.id, kind, t)) fail(409, `방금 ${kind === "in" ? "출근" : "퇴근"}을 찍었어요.`, { code: "dup" });
     leaf = leafOf({ t, staff: staff.id, kind, off, face: !!face, q });
     await att.set(photoKey(dev.b, leaf), buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length));
-    await att.setJSON(punchKey(dev.b, leaf), { dev: dev.id, at: now, ...(face || {}) });
+    await att.setJSON(punchKey(dev.b, leaf), { dev: dev.id, at: now, ...(face || {}), ...(fb ? { fb: true } : {}) });
     all = applyFixes([...raw, { id: leaf, b: dev.b, staff: staff.id, kind, t, off, face: !!face }], fixes);
   }
   const shift = pairShifts(all, now).find(s => s.out && s.out.id === leaf);
